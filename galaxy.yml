@@ -1,0 +1,30 @@
+---
+namespace: vladisadmin
+name: infra
+version: 0.1.0
+readme: README.md
+authors:
+  - Vladimir284 (https://github.com/Vladimir284)
+description: Collection of Ansible roles for infrastructure provisioning and configuration.
+license:
+  - MIT
+tags:
+  - infrastructure
+  - linux
+  - tools
+  - Debian trixie
+dependencies: {}
+repository: https://github.com/Vladimir284/ansible-roles
+documentation: https://github.com/Vladimir284/ansible-roles#readme
+homepage: https://github.com/Vladimir284/ansible-roles
+issues: https://github.com/Vladimir284/ansible-roles/issues
+build_ignore:
+  - .github
+  - .gitignore
+  - .ansible-lint
+  - .yamllint
+  - .pre-commit-config.yaml
+  - .vscode
+  - .idea
+  - "*.tar.gz"
+  - roles/*/molecule

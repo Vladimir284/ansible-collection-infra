@@ -1,0 +1,54 @@
+---
+name: Molecule
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      roles: ${{ steps.find.outputs.roles }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find roles with Molecule scenarios
+        id: find
+        run: |
+          roles=$(find roles -mindepth 3 -maxdepth 3 -type d -path 'roles/*/molecule/*' \
+            | cut -d/ -f2 | sort -u | jq -R . | jq -cs .)
+          echo "roles=${roles}" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: discover
+    if: needs.discover.outputs.roles != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ${{ fromJSON(needs.discover.outputs.roles) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ansible_collections/vladisadmin/infra
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install ansible-core molecule molecule-plugins[docker] docker
+
+      - name: Install collection dependencies
+        working-directory: ansible_collections/vladisadmin/infra
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Run Molecule
+        working-directory: ansible_collections/vladisadmin/infra/roles/${{ matrix.role }}
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
+          PY_COLORS: "1"
+          ANSIBLE_FORCE_COLOR: "1"
+        run: molecule test
