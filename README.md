@@ -1,7 +1,7 @@
 # vladisadmin.infra
 
-[![Lint](https://github.com/Vladimir284/ansible-roles/actions/workflows/lint.yml/badge.svg)](https://github.com/Vladimir284/ansible-roles/actions/workflows/lint.yml)
-[![Molecule](https://github.com/Vladimir284/ansible-roles/actions/workflows/molecule.yml/badge.svg)](https://github.com/Vladimir284/ansible-roles/actions/workflows/molecule.yml)
+[![Lint](https://github.com/Vladimir284/ansible-collection-infra/actions/workflows/lint.yml/badge.svg)](https://github.com/Vladimir284/ansible-collection-infra/actions/workflows/lint.yml)
+[![Molecule](https://github.com/Vladimir284/ansible-collection-infra/actions/workflows/molecule.yml/badge.svg)](https://github.com/Vladimir284/ansible-collection-infra/actions/workflows/molecule.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A collection of Ansible roles for infrastructure provisioning and configuration.
@@ -22,7 +22,7 @@ Add the collection to your project's `requirements.yml`:
 
 ```yaml
 collections:
-  - name: https://github.com/Vladimir284/ansible-roles.git
+  - name: https://github.com/Vladimir284/ansible-collection-infra.git
     type: git
     version: v0.1.0   # tag, branch or commit
 ```
