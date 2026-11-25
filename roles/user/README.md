@@ -90,10 +90,7 @@ Ansible automation user:
 
 ## Testing
 
-```bash
-cd roles/user
-molecule test
-```
+Molecule tests (Debian 13 container) run automatically in GitHub Actions on every push and pull request. See `molecule/default/`.
 
 ## License
 

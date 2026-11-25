@@ -39,7 +39,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install tools
-        run: pip install ansible-core molecule molecule-plugins[docker] docker
+        run: >-
+          pip install -r ansible_collections/vladisadmin/infra/requirements-dev.txt
+          molecule==26.11.0 "molecule-plugins[docker]==26.11.0" docker
 
       - name: Install collection dependencies
         working-directory: ansible_collections/vladisadmin/infra

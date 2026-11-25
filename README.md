@@ -45,15 +45,29 @@ Call any role by its fully qualified name:
 
 ## Development
 
+All tools are installed into a project-local virtual environment (`.venv/`, ignored by git), so nothing is installed system-wide. Role tests (Molecule) need Docker and run in GitHub Actions only.
+
 ```bash
-pip install ansible-core ansible-lint yamllint molecule "molecule-plugins[docker]" pre-commit
+# one-time setup
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 pre-commit install
 ```
 
+Start every work session in this repo by activating the environment:
+
+```bash
+source .venv/bin/activate   # leave with: deactivate
+```
+
 - Create a new role: `cd roles && ansible-galaxy role init <role_name>`
-- Lint: `yamllint . && ansible-lint`
-- Test a role: `cd roles/<role_name> && molecule test`
+- Run all checks: `pre-commit run --all-files`
+- Test a role: push or open a pull request; the Molecule workflow tests every role that has a `molecule/` scenario
+- Update hook versions: `pre-commit autoupdate`
 - Release: bump `version` in `galaxy.yml`, update `CHANGELOG.md`, then push a matching tag (`v1.2.3`).
+
+To remove everything, delete the `.venv/` directory.
 
 ## License
 

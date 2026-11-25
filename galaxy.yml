@@ -26,6 +26,7 @@ build_ignore:
   - .ansible-lint
   - .yamllint
   - .pre-commit-config.yaml
+  - requirements-dev.txt
   - .vscode
   - .idea
   - "*.tar.gz"
