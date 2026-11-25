@@ -24,16 +24,33 @@ All optional settings are reversible: setting a flag back to `false` removes the
 | `user_shell` | `/bin/bash` | Login shell. |
 | `user_create_home` | `true` | Create the home directory. Required for SSH keys. |
 | `user_groups` | `[]` | Additional groups (appended, existing memberships kept). |
-| `user_password` | `""` | Pre-hashed password. Empty means no password is set. |
+| `user_password` | `changeme` | Plaintext password, hashed by the role. **Store it in Ansible Vault.** Empty means no password is set. |
 | `user_ssh_authorized_keys` | `[]` | Public keys to push. Empty means none are pushed. |
 | `user_ssh_authorized_keys_exclusive` | `false` | Remove keys not listed in `user_ssh_authorized_keys`. |
 | `user_sudo` | `true` | Add the user to the `sudo` group. |
 | `user_sudo_nopasswd` | `false` | Passwordless sudo via `/etc/sudoers.d/<user>`. |
 | `user_sshd_pubkey_only` | `false` | `Match User` block with `PubkeyAuthentication yes` and `PasswordAuthentication no`. |
 
-> With `user_sudo: true` and no `user_password`, the user is in the `sudo` group but has no password to enter, so sudo is only usable together with `user_sudo_nopasswd: true`.
+### Password and Ansible Vault
 
-Generate a password hash with `mkpasswd -m sha-512` or `"{{ 'secret' | password_hash('sha512') }}"`, and keep it in Ansible Vault.
+> **Warning:** the default `user_password: changeme` is a placeholder. Always override it with a value from Ansible Vault. The role prints a warning while the default is in use.
+
+Keep the real password in an encrypted vars file:
+
+```bash
+ansible-vault create group_vars/all/vault.yml
+# vault_alice_password: "S3cure-Passw0rd"
+```
+
+and reference it:
+
+```yaml
+user_password: "{{ vault_alice_password }}"
+```
+
+The role hashes the password with SHA-512 using a per-host salt, so re-runs are idempotent and changing the vault value updates the password. On Python 3.13+ controllers, `password_hash` needs `passlib` (`pip install passlib`).
+
+Set `user_password: ""` for accounts without a password (for example a key-only automation user). With `user_sudo: true` and no password, sudo is only usable together with `user_sudo_nopasswd: true`.
 
 ## Example playbooks
 
@@ -46,7 +63,7 @@ Regular admin user with a password and an SSH key:
     - role: vladisadmin.infra.user
       vars:
         user_name: alice
-        user_password: "{{ vault_alice_password_hash }}"
+        user_password: "{{ vault_alice_password }}"
         user_ssh_authorized_keys:
           - "ssh-ed25519 AAAA... alice@laptop"
         user_sshd_pubkey_only: true
@@ -61,6 +78,7 @@ Ansible automation user:
     - role: vladisadmin.infra.user
       vars:
         user_name: ansible
+        user_password: ""
         user_sudo: false
         user_sudo_nopasswd: true
         user_ssh_authorized_keys:

@@ -8,6 +8,7 @@
         name: vladisadmin.infra.user
       vars:
         user_name: molecule_full
+        user_password: molecule-secret
         user_ssh_authorized_keys:
           - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPsQRoq/CEkWBNWGLZWP/3i9j+dChAgQmb3PCtL6Y17k molecule"
         user_sudo_nopasswd: true

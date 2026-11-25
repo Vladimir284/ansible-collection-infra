@@ -7,7 +7,7 @@
     - name: Read passwd and group databases
       ansible.builtin.getent:
         database: "{{ item }}"
-      loop: [passwd, group]
+      loop: [passwd, group, shadow]
 
     - name: Read authorized_keys of molecule_full
       ansible.builtin.slurp:
@@ -35,6 +35,7 @@
     - name: Assert expected state
       vars:
         sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') }}"
+        full_hash: "{{ ansible_facts.getent_shadow.molecule_full[0] }}"
         stat: "{{ user_verify_stat.results | items2dict(key_name='item', value_name='stat') }}"
       ansible.builtin.assert:
         that:
@@ -45,6 +46,9 @@
           - "'molecule_full' in sudo_members"
           - "'molecule_default' in sudo_members"
           - "'molecule_nosudo' not in sudo_members"
+          - full_hash.startswith('$6$')
+          - full_hash == ('molecule-secret' | password_hash('sha512', full_hash.split('$')[-2]))
+          - ansible_facts.getent_shadow.molecule_default[0].startswith('$6$')
           - "'molecule' in (user_verify_keys.content | b64decode)"
           - stat['/etc/sudoers.d/molecule_full'].exists
           - stat['/etc/sudoers.d/molecule_full'].mode == '0440'

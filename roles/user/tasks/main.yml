@@ -1,4 +1,11 @@
 ---
+- name: Warn about default password
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: user '{{ user_name }}' uses the default password 'changeme'.
+      Set user_password from Ansible Vault.
+  when: user_password == 'changeme'
+
 - name: Install sudo
   ansible.builtin.apt:
     name: sudo
@@ -14,8 +21,13 @@
     create_home: "{{ user_create_home }}"
     groups: "{{ (user_groups + ([user_sudo_group] if user_sudo else [])) or omit }}"
     append: true
-    password: "{{ user_password if user_password | length > 0 else omit }}"
+    # Salt is seeded per host so the hash is stable and the task stays idempotent.
+    password: >-
+      {{ user_password | password_hash('sha512', 65534 | random(seed=inventory_hostname ~ user_name) | string)
+         if user_password | length > 0 else omit }}
+    update_password: always
     state: present
+  no_log: true
 
 - name: Remove user from sudo group
   when: not user_sudo

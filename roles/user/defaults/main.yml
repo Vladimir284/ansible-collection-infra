@@ -10,9 +10,12 @@ user_create_home: true
 # Additional supplementary groups. Appended, existing memberships are kept.
 user_groups: []
 
-# Pre-hashed password, e.g. "{{ 'secret' | password_hash('sha512') }}".
+# Plaintext password, hashed (SHA-512) by the role.
+# !!! Override this and store the real value in Ansible Vault, e.g.:
+#   user_password: "{{ vault_user_password }}"
+# The default is a placeholder only; the role prints a warning while it is in use.
 # Empty = no password is set (account stays password-locked).
-user_password: ""
+user_password: changeme
 
 # Public SSH keys for ~/.ssh/authorized_keys. Empty = no keys are pushed.
 user_ssh_authorized_keys: []

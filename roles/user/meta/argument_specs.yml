@@ -22,10 +22,12 @@ argument_specs:
         description: Additional supplementary groups (appended).
       user_password:
         type: str
-        default: ""
+        default: changeme
         no_log: true
         description:
-          - Pre-hashed password. Empty means no password is set.
+          - Plaintext password, hashed (SHA-512) by the role. Store it in Ansible Vault.
+          - The default C(changeme) is a placeholder and must be overridden.
+          - Empty means no password is set.
       user_ssh_authorized_keys:
         type: list
         elements: str
