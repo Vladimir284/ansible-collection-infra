@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
 Match User {{ user_name }}
     PubkeyAuthentication yes
-    PasswordAuthentication no
+    PasswordAuthentication {{ 'yes' if user_sshd_password_authentication else 'no' }}
     KbdInteractiveAuthentication no

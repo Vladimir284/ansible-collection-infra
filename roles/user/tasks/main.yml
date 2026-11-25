@@ -1,10 +1,11 @@
 ---
-- name: Warn about default password
-  ansible.builtin.debug:
-    msg: >-
-      WARNING: user '{{ user_name }}' uses the default password 'changeme'.
-      Set user_password from Ansible Vault.
-  when: user_password == 'changeme'
+- name: Refuse the default placeholder password
+  ansible.builtin.assert:
+    that: user_password != 'changeme'
+    fail_msg: >-
+      user_password for '{{ user_name }}' is still the default 'changeme'.
+      Set it from Ansible Vault, or set user_password: "" for no password.
+    quiet: true
 
 - name: Install sudo
   ansible.builtin.apt:
@@ -67,7 +68,7 @@
     state: absent
   when: not user_sudo_nopasswd
 
-- name: Configure sshd public key only login
+- name: Configure sshd authentication for the user
   ansible.builtin.template:
     src: sshd_user.conf.j2
     dest: "{{ user_sshd_dropin_file }}"
@@ -75,12 +76,12 @@
     group: root
     mode: "0644"
     validate: /usr/sbin/sshd -t -f %s
-  when: user_sshd_pubkey_only
+  when: user_sshd_config
   notify: Reload sshd
 
-- name: Remove sshd public key only login
+- name: Remove sshd authentication config for the user
   ansible.builtin.file:
     path: "{{ user_sshd_dropin_file }}"
     state: absent
-  when: not user_sshd_pubkey_only
+  when: not user_sshd_config
   notify: Reload sshd

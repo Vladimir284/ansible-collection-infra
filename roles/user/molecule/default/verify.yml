@@ -4,7 +4,7 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Read passwd and group databases
+    - name: Read passwd, group and shadow databases
       ansible.builtin.getent:
         database: "{{ item }}"
       loop: [passwd, group, shadow]
@@ -22,20 +22,23 @@
         - /etc/sudoers.d/molecule_default
         - /etc/ssh/sshd_config.d/50-user-molecule_full.conf
         - /etc/ssh/sshd_config.d/50-user-molecule_default.conf
+        - /etc/ssh/sshd_config.d/50-user-molecule_nossh.conf
         - /home/molecule_default
         - /home/molecule_default/.ssh
       register: user_verify_stat
 
-    - name: Read effective sshd config for molecule_full
+    - name: Read effective sshd config per user
       ansible.builtin.command:
-        cmd: /usr/sbin/sshd -T -C user=molecule_full,host=localhost,addr=127.0.0.1
-      register: user_verify_sshd_full
+        cmd: "/usr/sbin/sshd -T -C user={{ item }},host=localhost,addr=127.0.0.1"
+      loop: [molecule_full, molecule_default, molecule_nosudo]
+      register: user_verify_sshd
       changed_when: false
 
     - name: Assert expected state
       vars:
         sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') }}"
         full_hash: "{{ ansible_facts.getent_shadow.molecule_full[0] }}"
+        sshd: "{{ user_verify_sshd.results | items2dict(key_name='item', value_name='stdout_lines') }}"
         stat: "{{ user_verify_stat.results | items2dict(key_name='item', value_name='stat') }}"
       ansible.builtin.assert:
         that:
@@ -54,8 +57,13 @@
           - stat['/etc/sudoers.d/molecule_full'].mode == '0440'
           - not stat['/etc/sudoers.d/molecule_default'].exists
           - stat['/etc/ssh/sshd_config.d/50-user-molecule_full.conf'].exists
-          - not stat['/etc/ssh/sshd_config.d/50-user-molecule_default.conf'].exists
+          - stat['/etc/ssh/sshd_config.d/50-user-molecule_default.conf'].exists
+          - not stat['/etc/ssh/sshd_config.d/50-user-molecule_nossh.conf'].exists
+          - "'molecule_changeme' not in ansible_facts.getent_passwd"
           - stat['/home/molecule_default'].isdir
           - not stat['/home/molecule_default/.ssh'].exists
-          - "'passwordauthentication no' in user_verify_sshd_full.stdout_lines"
-          - "'pubkeyauthentication yes' in user_verify_sshd_full.stdout_lines"
+          - "'pubkeyauthentication yes' in sshd.molecule_full"
+          - "'passwordauthentication no' in sshd.molecule_full"
+          - "'passwordauthentication no' in sshd.molecule_default"
+          - "'passwordauthentication yes' in sshd.molecule_nosudo"
+          - "'kbdinteractiveauthentication no' in sshd.molecule_default"
