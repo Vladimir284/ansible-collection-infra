@@ -1,0 +1,27 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Create user with all features enabled
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_full
+        user_ssh_authorized_keys:
+          - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPsQRoq/CEkWBNWGLZWP/3i9j+dChAgQmb3PCtL6Y17k molecule"
+        user_sudo_nopasswd: true
+        user_sshd_pubkey_only: true
+
+    - name: Create user with defaults
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_default
+
+    - name: Create user without sudo
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_nosudo
+        user_sudo: false

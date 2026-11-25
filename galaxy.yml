@@ -12,8 +12,10 @@ tags:
   - infrastructure
   - linux
   - tools
-  - Debian trixie
-dependencies: {}
+  - debian
+  - trixie
+dependencies:
+  ansible.posix: ">=1.5.0"
 repository: https://github.com/Vladimir284/ansible-roles
 documentation: https://github.com/Vladimir284/ansible-roles#readme
 homepage: https://github.com/Vladimir284/ansible-roles

@@ -1,0 +1,74 @@
+---
+- name: Install sudo
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: user_sudo or user_sudo_nopasswd
+
+- name: Create user
+  ansible.builtin.user:
+    name: "{{ user_name }}"
+    shell: "{{ user_shell }}"
+    create_home: "{{ user_create_home }}"
+    groups: "{{ (user_groups + ([user_sudo_group] if user_sudo else [])) or omit }}"
+    append: true
+    password: "{{ user_password if user_password | length > 0 else omit }}"
+    state: present
+
+- name: Remove user from sudo group
+  when: not user_sudo
+  block:
+    - name: Read sudo group members
+      ansible.builtin.getent:
+        database: group
+        key: "{{ user_sudo_group }}"
+
+    - name: Remove user from sudo group
+      ansible.builtin.command:
+        cmd: "gpasswd --delete {{ user_name }} {{ user_sudo_group }}"
+      when: user_name in ansible_facts.getent_group[user_sudo_group][2].split(',')
+      changed_when: true
+
+- name: Deploy authorized SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ user_name }}"
+    key: "{{ user_ssh_authorized_keys | join('\n') }}"
+    exclusive: "{{ user_ssh_authorized_keys_exclusive }}"
+    state: present
+  when: user_ssh_authorized_keys | length > 0
+
+- name: Configure passwordless sudo
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ user_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  when: user_sudo_nopasswd
+
+- name: Remove passwordless sudo
+  ansible.builtin.file:
+    path: "{{ user_sudoers_file }}"
+    state: absent
+  when: not user_sudo_nopasswd
+
+- name: Configure sshd public key only login
+  ansible.builtin.template:
+    src: sshd_user.conf.j2
+    dest: "{{ user_sshd_dropin_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  when: user_sshd_pubkey_only
+  notify: Reload sshd
+
+- name: Remove sshd public key only login
+  ansible.builtin.file:
+    path: "{{ user_sshd_dropin_file }}"
+    state: absent
+  when: not user_sshd_pubkey_only
+  notify: Reload sshd

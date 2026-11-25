@@ -1,0 +1,5 @@
+---
+user_sudo_group: sudo
+user_sudoers_file: "/etc/sudoers.d/{{ user_name | replace('.', '_') }}"
+user_sshd_dropin_file: "/etc/ssh/sshd_config.d/50-user-{{ user_name }}.conf"
+user_sshd_service: ssh

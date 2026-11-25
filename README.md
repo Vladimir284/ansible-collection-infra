@@ -10,13 +10,13 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 
 | Role | Description |
 |------|-------------|
-| _none yet_ | |
+| [user](roles/user/README.md) | Create a user with optional SSH keys, sudo / passwordless sudo and key-only SSH login. |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 
 ## Installation
 
-Requires `ansible-core >= 2.16`.
+Requires `ansible-core >= 2.16`. Roles target **Debian 13 (trixie)**.
 
 Add the collection to your project's `requirements.yml`:
 

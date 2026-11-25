@@ -1,0 +1,31 @@
+---
+# user_name is required and has no default (see meta/argument_specs.yml).
+
+# Login shell.
+user_shell: /bin/bash
+
+# Create the home directory (/home/<user_name>).
+user_create_home: true
+
+# Additional supplementary groups. Appended, existing memberships are kept.
+user_groups: []
+
+# Pre-hashed password, e.g. "{{ 'secret' | password_hash('sha512') }}".
+# Empty = no password is set (account stays password-locked).
+user_password: ""
+
+# Public SSH keys for ~/.ssh/authorized_keys. Empty = no keys are pushed.
+user_ssh_authorized_keys: []
+
+# Remove keys from authorized_keys that are not listed above.
+user_ssh_authorized_keys_exclusive: false
+
+# Add the user to the "sudo" group.
+user_sudo: true
+
+# Allow sudo without password via /etc/sudoers.d/<user_name>.
+user_sudo_nopasswd: false
+
+# Drop-in /etc/ssh/sshd_config.d/ with a "Match User" block that allows
+# public key and denies password authentication for this user.
+user_sshd_pubkey_only: false

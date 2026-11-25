@@ -1,0 +1,57 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read passwd and group databases
+      ansible.builtin.getent:
+        database: "{{ item }}"
+      loop: [passwd, group]
+
+    - name: Read authorized_keys of molecule_full
+      ansible.builtin.slurp:
+        src: /home/molecule_full/.ssh/authorized_keys
+      register: user_verify_keys
+
+    - name: Stat files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/sudoers.d/molecule_full
+        - /etc/sudoers.d/molecule_default
+        - /etc/ssh/sshd_config.d/50-user-molecule_full.conf
+        - /etc/ssh/sshd_config.d/50-user-molecule_default.conf
+        - /home/molecule_default
+        - /home/molecule_default/.ssh
+      register: user_verify_stat
+
+    - name: Read effective sshd config for molecule_full
+      ansible.builtin.command:
+        cmd: /usr/sbin/sshd -T -C user=molecule_full,host=localhost,addr=127.0.0.1
+      register: user_verify_sshd_full
+      changed_when: false
+
+    - name: Assert expected state
+      vars:
+        sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') }}"
+        stat: "{{ user_verify_stat.results | items2dict(key_name='item', value_name='stat') }}"
+      ansible.builtin.assert:
+        that:
+          - "'molecule_full' in ansible_facts.getent_passwd"
+          - "'molecule_default' in ansible_facts.getent_passwd"
+          - "'molecule_nosudo' in ansible_facts.getent_passwd"
+          - "ansible_facts.getent_passwd.molecule_full[5] == '/bin/bash'"
+          - "'molecule_full' in sudo_members"
+          - "'molecule_default' in sudo_members"
+          - "'molecule_nosudo' not in sudo_members"
+          - "'molecule' in (user_verify_keys.content | b64decode)"
+          - stat['/etc/sudoers.d/molecule_full'].exists
+          - stat['/etc/sudoers.d/molecule_full'].mode == '0440'
+          - not stat['/etc/sudoers.d/molecule_default'].exists
+          - stat['/etc/ssh/sshd_config.d/50-user-molecule_full.conf'].exists
+          - not stat['/etc/ssh/sshd_config.d/50-user-molecule_default.conf'].exists
+          - stat['/home/molecule_default'].isdir
+          - not stat['/home/molecule_default/.ssh'].exists
+          - "'passwordauthentication no' in user_verify_sshd_full.stdout_lines"
+          - "'pubkeyauthentication yes' in user_verify_sshd_full.stdout_lines"

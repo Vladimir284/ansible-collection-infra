@@ -1,0 +1,50 @@
+---
+argument_specs:
+  main:
+    short_description: Create a user with optional SSH keys, sudo access and key-only SSH login.
+    options:
+      user_name:
+        type: str
+        required: true
+        description: Name of the user to create.
+      user_shell:
+        type: str
+        default: /bin/bash
+        description: Login shell.
+      user_create_home:
+        type: bool
+        default: true
+        description: Create the home directory.
+      user_groups:
+        type: list
+        elements: str
+        default: []
+        description: Additional supplementary groups (appended).
+      user_password:
+        type: str
+        default: ""
+        no_log: true
+        description:
+          - Pre-hashed password. Empty means no password is set.
+      user_ssh_authorized_keys:
+        type: list
+        elements: str
+        default: []
+        description: Public SSH keys added to ~/.ssh/authorized_keys.
+      user_ssh_authorized_keys_exclusive:
+        type: bool
+        default: false
+        description: Remove keys not listed in user_ssh_authorized_keys.
+      user_sudo:
+        type: bool
+        default: true
+        description: Add the user to the sudo group.
+      user_sudo_nopasswd:
+        type: bool
+        default: false
+        description: Allow sudo without password via /etc/sudoers.d.
+      user_sshd_pubkey_only:
+        type: bool
+        default: false
+        description:
+          - Add an sshd Match User block allowing public key and denying password login.

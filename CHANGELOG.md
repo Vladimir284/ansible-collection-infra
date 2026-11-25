@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `user` role.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added

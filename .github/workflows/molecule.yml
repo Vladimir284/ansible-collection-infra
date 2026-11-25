@@ -48,7 +48,7 @@ jobs:
       - name: Run Molecule
         working-directory: ansible_collections/vladisadmin/infra/roles/${{ matrix.role }}
         env:
-          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}:~/.ansible/collections
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
         run: molecule test
