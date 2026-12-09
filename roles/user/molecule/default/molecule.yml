@@ -1,4 +1,7 @@
 ---
+# The CI workflow already exposes this collection and installs requirements.yml,
+# so skip Molecule's own build-and-install of the collection.
+prerun: false
 driver:
   name: docker
 platforms:
