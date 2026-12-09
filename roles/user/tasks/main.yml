@@ -20,14 +20,17 @@
     name: "{{ user_name }}"
     shell: "{{ user_shell }}"
     create_home: "{{ user_create_home }}"
-    groups: "{{ (user_groups + ([user_sudo_group] if user_sudo else [])) or omit }}"
-    append: true
+    # groups and append are only valid together; omit both when there are no groups.
+    groups: "{{ user_all_groups if user_all_groups | length > 0 else omit }}"
+    append: "{{ true if user_all_groups | length > 0 else omit }}"
     # Salt is seeded per host so the hash is stable and the task stays idempotent.
     password: >-
       {{ user_password | password_hash('sha512', 65534 | random(seed=inventory_hostname ~ user_name) | string)
          if user_password | length > 0 else omit }}
     update_password: always
     state: present
+  vars:
+    user_all_groups: "{{ user_groups + ([user_sudo_group] if user_sudo else []) }}"
   no_log: true
 
 - name: Remove user from sudo group

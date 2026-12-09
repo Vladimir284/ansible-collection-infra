@@ -53,4 +53,11 @@ jobs:
           ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}:~/.ansible/collections
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
+          ANSIBLE_LOG_PATH: ${{ runner.temp }}/ansible.log
         run: molecule test
+
+      - name: Show failed Ansible tasks
+        if: failure()
+        run: |
+          grep -B 2 -A 20 -E 'fatal:|FAILED!|ERROR!' "${{ runner.temp }}/ansible.log" \
+            || echo "No failed tasks found in ${{ runner.temp }}/ansible.log"
