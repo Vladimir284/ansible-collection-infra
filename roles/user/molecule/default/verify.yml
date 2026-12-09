@@ -27,6 +27,18 @@
         - /home/molecule_default/.ssh
       register: user_verify_stat
 
+    - name: Hash the test password with the stored salt (system crypt)
+      ansible.builtin.command:
+        argv:
+          - perl
+          - -e
+          - print crypt($ARGV[0], $ARGV[1])
+          - molecule-secret
+          - "{{ ansible_facts.getent_shadow.molecule_full[0] }}"
+      register: user_verify_crypt
+      changed_when: false
+      no_log: true
+
     - name: Read effective sshd config per user
       ansible.builtin.command:
         cmd: "/usr/sbin/sshd -T -C user={{ item }},host=localhost,addr=127.0.0.1"
@@ -50,7 +62,7 @@
           - "'molecule_default' in sudo_members"
           - "'molecule_nosudo' not in sudo_members"
           - full_hash.startswith('$6$')
-          - full_hash == ('molecule-secret' | password_hash('sha512', full_hash.split('$')[-2]))
+          - user_verify_crypt.stdout == full_hash
           - ansible_facts.getent_shadow.molecule_default[0].startswith('$6$')
           - "'molecule' in (user_verify_keys.content | b64decode)"
           - stat['/etc/sudoers.d/molecule_full'].exists
