@@ -1,0 +1,24 @@
+# Collection build artifacts
+*.tar.gz
+
+# Ansible / Molecule
+*.retry
+.cache/
+.ansible/
+molecule/**/.molecule/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Secrets
+*.vault
+.vault_pass*

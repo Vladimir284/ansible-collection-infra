@@ -1,0 +1,19 @@
+---
+# The CI workflow already exposes this collection and installs requirements.yml,
+# so skip Molecule's own build-and-install of the collection.
+prerun: false
+driver:
+  name: docker
+platforms:
+  - name: debian13
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+provisioner:
+  name: ansible
+verifier:
+  name: ansible

@@ -1,0 +1,11 @@
+---
+profile: production
+
+exclude_paths:
+  - .github/
+  - .cache/
+  - "*.tar.gz"
+
+# Collection is pre-1.0 while roles are being added.
+skip_list:
+  - galaxy[version-incorrect]

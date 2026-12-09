@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: user
+  namespace: vladisadmin
+  author: Vladimir284
+  description: Create a user with optional SSH keys, sudo access and key-only SSH login.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - user
+    - ssh
+    - sudo
+
+dependencies: []

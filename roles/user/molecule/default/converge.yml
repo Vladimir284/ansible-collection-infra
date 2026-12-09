@@ -1,0 +1,54 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Create user with all features enabled
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_full
+        user_password: molecule-secret
+        user_ssh_authorized_keys:
+          - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPsQRoq/CEkWBNWGLZWP/3i9j+dChAgQmb3PCtL6Y17k molecule"
+        user_sudo_nopasswd: true
+
+    - name: Create user with defaults
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_default
+        user_password: default-secret
+
+    - name: Create user without sudo, with SSH password login
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_nosudo
+        user_password: ""
+        user_sudo: false
+        user_sshd_password_authentication: true
+
+    - name: Create user without sshd config
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_nossh
+        user_password: ""
+        user_sshd_config: false
+
+    - name: Default password must be refused
+      block:
+        - name: Run role with default password
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.user
+          vars:
+            user_name: molecule_changeme
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role accepted the default 'changeme' password.
+      rescue:
+        - name: Assert the failure came from the password check
+          ansible.builtin.assert:
+            that: "'changeme' in ansible_failed_result.msg"
