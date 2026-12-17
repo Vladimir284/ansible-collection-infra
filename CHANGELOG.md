@@ -6,10 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
-- `user` role.
-- `bootstrap` playbook.
+- `user` role: create a user with optional SSH keys, sudo access and key-only SSH login.
+- `bootstrap` playbook: first-time setup of the Ansible user on machines without cloud-init.
 
 ## [0.1.0] - 2026-11-25
 

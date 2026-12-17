@@ -56,7 +56,7 @@ Add the collection to your project's `requirements.yml`:
 collections:
   - name: https://github.com/Vladimir284/ansible-collection-infra.git
     type: git
-    version: v0.1.0   # tag, branch or commit
+    version: v0.2.0   # tag, branch or commit
 ```
 
 Then install it:
