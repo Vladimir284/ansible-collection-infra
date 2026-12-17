@@ -14,6 +14,38 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 
+## Playbooks
+
+| Playbook | Description |
+|----------|-------------|
+| [bootstrap](playbooks/bootstrap.yml) | First-time setup of the `ansible` user (key-only SSH, passwordless sudo) on machines without cloud-init. |
+
+Set the public key in your own project, for example in `group_vars/all/main.yml` next to your inventory:
+
+```yaml
+bootstrap_ssh_authorized_keys:
+  - "ssh-ed25519 AAAA... ansible@controller"
+```
+
+Run the playbook once per new machine, using a login that already exists:
+
+```bash
+# root with an SSH key (default)
+ansible-playbook -i inventory.yml vladisadmin.infra.bootstrap -l newvm
+
+# another sudo user with a password (-k needs sshpass)
+ansible-playbook -i inventory.yml vladisadmin.infra.bootstrap -l newvm -e bootstrap_login_user=debian -k -K
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `bootstrap_ssh_authorized_keys` | **required** | Public keys for the new user. Other keys of that user are removed. |
+| `bootstrap_login_user` | `root` | Existing login used for the first connection. Use this instead of `-u`. |
+| `bootstrap_user` | `ansible` | User to create. |
+| `bootstrap_password` | none | Optional password from Ansible Vault. Not needed for SSH or sudo. |
+
+The playbook finishes by logging in as the new user and becoming root, so the matching private key must be available (for example in `ssh-agent`).
+
 ## Installation
 
 Requires `ansible-core >= 2.16`. Roles target **Debian 13 (trixie)**.

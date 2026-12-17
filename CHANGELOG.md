@@ -9,6 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `user` role.
+- `bootstrap` playbook.
 
 ## [0.1.0] - 2026-11-25
 
