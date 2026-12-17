@@ -1,0 +1,59 @@
+---
+# First-time setup of the Ansible automation user on a machine without cloud-init.
+# Connects with an existing login (root by default), creates the user, then
+# logs in as the new user to prove that SSH and passwordless sudo work.
+#
+# Required variable:
+#   bootstrap_ssh_authorized_keys   list of public keys for the new user
+# Optional variables:
+#   bootstrap_login_user            existing login for the first run (default: root)
+#   bootstrap_user                  user to create (default: ansible)
+#   bootstrap_password              password from Ansible Vault (default: none)
+
+- name: Create the automation user
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    # Play vars override ansible_user from the inventory, which normally
+    # already names the user that does not exist yet.
+    ansible_user: "{{ bootstrap_login_user | default('root') }}"
+  pre_tasks:
+    - name: Require at least one public key
+      ansible.builtin.assert:
+        that:
+          - bootstrap_ssh_authorized_keys is defined
+          - bootstrap_ssh_authorized_keys is not string
+          - bootstrap_ssh_authorized_keys | length > 0
+        fail_msg: Set bootstrap_ssh_authorized_keys to a list of public SSH keys.
+        quiet: true
+
+    - name: Install Python if it is missing
+      ansible.builtin.raw: >-
+        command -v python3 >/dev/null ||
+        { apt-get update && apt-get install -y python3 && echo python-installed; }
+      register: bootstrap_python
+      changed_when: "'python-installed' in bootstrap_python.stdout"
+  roles:
+    - role: vladisadmin.infra.user
+      vars:
+        user_name: "{{ bootstrap_user | default('ansible') }}"
+        user_password: "{{ bootstrap_password | default('') }}"
+        user_sudo: false
+        user_sudo_nopasswd: true
+        user_ssh_authorized_keys: "{{ bootstrap_ssh_authorized_keys }}"
+        user_ssh_authorized_keys_exclusive: true
+
+- name: Verify the automation user
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    ansible_user: "{{ bootstrap_user | default('ansible') }}"
+  tasks:
+    - name: Log in as the new user and become root
+      ansible.builtin.command:
+        cmd: id -u
+      register: bootstrap_verify
+      changed_when: false
+      failed_when: bootstrap_verify.rc != 0 or bootstrap_verify.stdout != '0'

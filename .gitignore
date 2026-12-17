@@ -22,3 +22,6 @@ venv/
 # Secrets
 *.vault
 .vault_pass*
+
+# Tests
+test
