@@ -13,14 +13,30 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Configure chrony
+# Validate the new config in /etc/chrony: chronyd's AppArmor profile does not
+# let it read Ansible's temporary files, so template's "validate" cannot be used.
+# The staged file is outside conf.d and never loaded by chronyd itself.
+- name: Stage chrony configuration
   ansible.builtin.template:
     src: chrony.conf.j2
-    dest: "{{ ntp_config_file }}"
+    dest: "{{ ntp_config_staged }}"
     owner: root
     group: root
     mode: "0644"
-    validate: /usr/sbin/chronyd -p -f %s
+
+- name: Validate staged chrony configuration
+  ansible.builtin.command:
+    cmd: "/usr/sbin/chronyd -p -f {{ ntp_config_staged }}"
+  changed_when: false
+
+- name: Configure chrony
+  ansible.builtin.copy:
+    src: "{{ ntp_config_staged }}"
+    dest: "{{ ntp_config_file }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
   notify: Restart chrony
 
 - name: Enable and start chrony

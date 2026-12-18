@@ -2,3 +2,4 @@
 ntp_package: chrony
 ntp_service: chrony
 ntp_config_file: /etc/chrony/chrony.conf
+ntp_config_staged: /etc/chrony/chrony.conf.ansible
