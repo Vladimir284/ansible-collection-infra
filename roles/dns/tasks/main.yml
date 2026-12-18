@@ -102,3 +102,20 @@
     dns_record_wanted: "{{ lookup('ansible.builtin.template', 'resolvconf-record.j2') }}"
   when: (dns_record_current.content | default('') | b64decode) != dns_record_wanted
   changed_when: true
+
+# Installing resolvconf keeps the previous /etc/resolv.conf as an extra record
+# (original.resolvconf) until the next reboot, mixing old nameservers into
+# resolv.conf. Remove it so only the configured servers are used.
+- name: Find records left by the resolvconf installation
+  ansible.builtin.find:
+    paths: /run/resolvconf/interface
+    patterns: "original*"
+  register: dns_original_records
+
+- name: Remove records left by the resolvconf installation
+  ansible.builtin.command:
+    cmd: "resolvconf -d {{ item.path | basename }}"
+  loop: "{{ dns_original_records.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  changed_when: true

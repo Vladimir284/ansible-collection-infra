@@ -62,15 +62,21 @@
 
     - name: Assert nameservers and search in /etc/resolv.conf
       vars:
-        # glibc reads the first 3 nameservers only.
-        used: "{{ host.nameservers[:3] | map('regex_replace', '^', 'nameserver ') | list }}"
+        # Exactly the configured servers and search line, nothing left over from
+        # before (e.g. the original resolv.conf kept by the resolvconf package).
+        # resolvconf writes at most 3 nameservers, glibc would not read more.
+        nameservers_expected: "{{ host.nameservers[:3] | map('regex_replace', '^', 'nameserver ') | list }}"
+        nameservers_found: "{{ dns_verify_resolv_lines | select('match', '^nameserver ') | list }}"
+        search_expected: "{{ ['search ' ~ host.search] if host.search | length > 0 else [] }}"
+        search_found: "{{ dns_verify_resolv_lines | select('match', '^(search|domain) ') | list }}"
       ansible.builtin.assert:
         that:
-          - used | difference(dns_verify_resolv_lines) | length == 0
-          - host.search | length == 0 or ('search ' ~ host.search) in dns_verify_resolv_lines
-        fail_msg: "expected {{ used }} and search '{{ host.search }}' in {{ dns_verify_resolv_lines }}"
+          - nameservers_found[:3] == nameservers_expected
+          - nameservers_found | length <= host.nameservers | length
+          - search_found == search_expected
+        fail_msg: "expected {{ nameservers_expected }} and {{ search_expected }} in {{ dns_verify_resolv_lines }}"
 
     - name: Assert resolvconf is enabled
       ansible.builtin.assert:
         that: ansible_facts.services['resolvconf.service'].status in ['enabled', 'static', 'alias']
-        fail_msg: "{{ ansible_facts.services['resolvconf.service'] | default('resolvconf.service not found') }}"
+        fail_msg: "{{ ansible_facts.services['resolvconf.service'] | default('resolvconf.service not found') | to_json }}"

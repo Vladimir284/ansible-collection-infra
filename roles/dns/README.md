@@ -7,6 +7,7 @@ With `resolvconf`, `/etc/resolv.conf` is generated from the `dns-nameservers` an
 1. installs and enables `resolvconf`
 2. writes `dns-nameservers` and `dns-search` into the `iface <interface> inet` stanza. Other stanzas and options are left alone, and an empty `dns_search` removes the `dns-search` line.
 3. loads the same settings into `resolvconf` right away, so `/etc/resolv.conf` is correct after the first run. Networking is **not** restarted, so the SSH session stays up.
+4. removes the `original.resolvconf` record that the `resolvconf` package creates from the previous `/etc/resolv.conf` on installation, so old nameservers are not mixed in until the next reboot.
 
 After a reboot or `ifup`, the interface brings the same settings from `/etc/network/interfaces`.
 
