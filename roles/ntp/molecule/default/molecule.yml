@@ -1,0 +1,35 @@
+---
+# The CI workflow already exposes this collection and installs requirements.yml,
+# so skip Molecule's own build-and-install of the collection.
+prerun: false
+driver:
+  name: docker
+platforms:
+  - &platform
+    name: ntp-client
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+  - <<: *platform
+    name: ntp-server
+  - <<: *platform
+    name: ntp-server-open
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      ntp-client:
+        ntp_servers: [ntp-server, "ntp-server-open prefer"]
+        ntp_pools: []
+      ntp-server:
+        ntp_mode: server
+        ntp_allow: [192.168.0.0/16, 10.0.0.0/8]
+      ntp-server-open:
+        ntp_mode: server
+        ntp_pools: [0.debian.pool.ntp.org, 1.debian.pool.ntp.org]
+verifier:
+  name: ansible

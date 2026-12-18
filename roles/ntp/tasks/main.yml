@@ -1,0 +1,30 @@
+---
+- name: Require at least one upstream source
+  ansible.builtin.assert:
+    that: (ntp_servers | length + ntp_pools | length) > 0
+    fail_msg: Set at least one upstream in ntp_servers or ntp_pools.
+    quiet: true
+
+# Replaces systemd-timesyncd, which conflicts with chrony on Debian.
+- name: Install chrony
+  ansible.builtin.apt:
+    name: "{{ ntp_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure chrony
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: "{{ ntp_config_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/chronyd -p -f %s
+  notify: Restart chrony
+
+- name: Enable and start chrony
+  ansible.builtin.service:
+    name: "{{ ntp_service }}"
+    enabled: true
+    state: started

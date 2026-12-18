@@ -1,0 +1,25 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Configure chrony
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.ntp
+
+    - name: Empty upstream list must be refused
+      block:
+        - name: Run role without upstream sources
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.ntp
+          vars:
+            ntp_servers: []
+            ntp_pools: []
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role accepted an empty upstream list.
+      rescue:
+        - name: Assert the failure came from the upstream check
+          ansible.builtin.assert:
+            that: "'ntp_servers or ntp_pools' in ansible_failed_result.msg"

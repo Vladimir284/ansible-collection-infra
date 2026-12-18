@@ -1,0 +1,26 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Privileged containers could set the CI runner's clock; -x keeps chronyd
+    # from touching the system clock. The drop-in exists before chrony is
+    # installed, so the package's own first start already uses it.
+    - name: Create chrony service drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/chrony.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Run chronyd without clock control
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/chrony.service.d/molecule.conf
+        content: |
+          [Service]
+          ExecStart=
+          ExecStart=!/usr/sbin/chronyd -x
+        owner: root
+        group: root
+        mode: "0644"

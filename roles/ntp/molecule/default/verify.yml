@@ -1,0 +1,50 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read chrony.conf
+      ansible.builtin.slurp:
+        src: /etc/chrony/chrony.conf
+      register: ntp_verify_conf
+
+    - name: Parse chrony.conf with chronyd
+      ansible.builtin.command:
+        cmd: /usr/sbin/chronyd -p -f /etc/chrony/chrony.conf
+      changed_when: false
+
+    - name: Read service state
+      ansible.builtin.service_facts:
+
+    - name: Read installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert common state
+      vars:
+        svc: "{{ ansible_facts.services['chrony.service'] }}"
+      ansible.builtin.assert:
+        that:
+          - svc.status == 'enabled'
+          - svc.state == 'running'
+          - "'systemd-timesyncd' not in ansible_facts.packages"
+
+    - name: Assert config per host
+      vars:
+        conf: "{{ (ntp_verify_conf.content | b64decode).splitlines() }}"
+        expected:
+          ntp-client:
+            present: ["server ntp-server iburst", "server ntp-server-open prefer iburst"]
+            absent: ["allow", "pool 2.debian.pool.ntp.org iburst"]
+          ntp-server:
+            present: ["pool 2.debian.pool.ntp.org iburst", "allow 192.168.0.0/16", "allow 10.0.0.0/8"]
+            absent: ["allow"]
+          ntp-server-open:
+            present: ["pool 0.debian.pool.ntp.org iburst", "pool 1.debian.pool.ntp.org iburst", "allow"]
+            absent: ["pool 2.debian.pool.ntp.org iburst"]
+      ansible.builtin.assert:
+        that:
+          - expected[inventory_hostname].present | difference(conf) | length == 0
+          - expected[inventory_hostname].absent | intersect(conf) | length == 0
+          - conf | select('match', '^local') | list | length == 0
+        fail_msg: "Unexpected chrony.conf on {{ inventory_hostname }}: {{ conf }}"
