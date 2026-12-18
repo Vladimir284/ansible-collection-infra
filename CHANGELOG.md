@@ -12,6 +12,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `ntp` role: time synchronisation with chrony, as an NTP client or a LAN NTP server.
 - `hostname` role: set the hostname and its /etc/hosts entries.
+- `dns` role: DNS servers and search domains via resolvconf and /etc/network/interfaces.
+- Dependency on `community.general` (used by the `dns` role).
 
 ## [0.2.0] - 2026-12-17
 
