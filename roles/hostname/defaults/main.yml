@@ -1,0 +1,10 @@
+---
+# Short hostname, written to /etc/hostname.
+hostname_name: "{{ inventory_hostname_short }}"
+
+# DNS domain, e.g. home.arpa. Empty = no FQDN, only the short name is used.
+hostname_domain: ""
+
+# Private address of the host, mapped to the FQDN in /etc/hosts.
+# Defaults to the address of the default route. Empty = no such entry.
+hostname_ip: "{{ ansible_facts.default_ipv4.address | default('') }}"

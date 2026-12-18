@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: hostname
+  namespace: vladisadmin
+  author: Vladimir284
+  description: Set the hostname and its /etc/hosts entries.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - hostname
+    - hosts
+    - fqdn
+
+dependencies: []

@@ -1,0 +1,59 @@
+---
+- name: Validate hostname and domain
+  ansible.builtin.assert:
+    that:
+      - hostname_name is match('^' ~ hostname_label_regex ~ '$')
+      - hostname_domain | length == 0 or hostname_domain is match('^' ~ hostname_label_regex ~ '(\.' ~ hostname_label_regex ~ ')*$')
+    fail_msg: >-
+      Invalid hostname_name '{{ hostname_name }}' or hostname_domain '{{ hostname_domain }}'.
+      Use letters, digits and '-' only, max 63 characters per label, no leading or trailing '-'.
+    quiet: true
+
+# hostname_ip defaults to a network fact; gather it when the play did not.
+- name: Gather network facts
+  ansible.builtin.setup:
+    gather_subset: [network]
+  when: ansible_facts.default_ipv4 is not defined
+
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: "{{ hostname_name }}"
+
+# Debian convention: the hostname resolves via 127.0.1.1. Replaces whatever
+# name the installer or an image left on that line.
+- name: Map hostname to 127.0.1.1
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1\t{{ hostname_hosts_names }}"
+    insertafter: '^127\.0\.0\.1\s'
+    owner: root
+    group: root
+    mode: "0644"
+
+# Matches the line for this address, or an older line for this FQDN with
+# another address, so a changed IP is updated instead of added.
+- name: Map hostname to its private address
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^(?:{{ hostname_ip | regex_escape }}\s|(?!127\.)\S+\s+{{ hostname_fqdn | regex_escape }}(?:\s|$))'
+    line: "{{ hostname_ip }}\t{{ hostname_hosts_names }}"
+    insertafter: '^127\.0\.1\.1\s'
+    owner: root
+    group: root
+    mode: "0644"
+  when: hostname_ip | length > 0
+
+- name: Check for cloud-init
+  ansible.builtin.stat:
+    path: "{{ hostname_cloud_init_dir }}"
+  register: hostname_cloud_init
+
+- name: Keep cloud-init from resetting hostname and /etc/hosts
+  ansible.builtin.template:
+    src: cloud-init.cfg.j2
+    dest: "{{ hostname_cloud_init_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: hostname_cloud_init.stat.exists

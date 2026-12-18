@@ -1,0 +1,27 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  # Docker bind-mounts /etc/hosts, which cannot be replaced atomically.
+  environment:
+    ANSIBLE_UNSAFE_WRITES: "1"
+  tasks:
+    - name: Add a stale installer entry
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "127.0.1.1\toldname.example.com oldname"
+
+    - name: Add a stale entry for the FQDN with an old address
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "192.0.2.99\tweb01.home.arpa web01"
+      when: inventory_hostname == 'hostname-fqdn'
+
+    - name: Pretend cloud-init is installed
+      ansible.builtin.file:
+        path: /etc/cloud/cloud.cfg.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: inventory_hostname == 'hostname-fqdn'
