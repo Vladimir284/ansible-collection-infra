@@ -33,6 +33,15 @@
             group: root
             mode: "0644"
 
+    # The container has no ifupdown, so /etc/network does not exist yet.
+    - name: Create /etc/network
+      ansible.builtin.file:
+        path: /etc/network
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     # eth0 is the container's default route. eth1 and the inet6 stanza must
     # stay untouched; the old dns-search on dns-many must be removed.
     - name: Write an ifupdown configuration
