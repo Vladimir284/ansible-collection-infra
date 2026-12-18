@@ -1,0 +1,57 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the jobs now
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.service"
+        state: started
+      loop: [job-root, job-user]
+      changed_when: false
+
+    - name: Read job output
+      ansible.builtin.slurp:
+        src: "/tmp/{{ item }}.out"
+      loop: [job-root, job-user]
+      register: systemd_unit_verify_out
+
+    - name: Read timer state
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.timer"
+      loop: [job-root, job-user]
+      register: systemd_unit_verify_timers
+
+    - name: Read service state
+      ansible.builtin.service_facts:
+
+    - name: Stat removed job files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/local/libexec/systemd_unit/job-gone
+        - /etc/systemd/system/job-gone.service
+        - /etc/systemd/system/job-gone.timer
+      register: systemd_unit_verify_gone
+
+    - name: Read installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert expected state
+      vars:
+        out: "{{ systemd_unit_verify_out.results | items2dict(key_name='item', value_name='content') }}"
+        root_out: "{{ (out['job-root'] | b64decode).splitlines() }}"
+        user_out: "{{ (out['job-user'] | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - "'user=root' in root_out"
+          - "'greeting=say \"hi\" 100%' in root_out"
+          - "'user=molecule_job' in user_out"
+          - "('host=' ~ inventory_hostname) in user_out"
+          - systemd_unit_verify_timers.results | map(attribute='status.UnitFileState') | unique | list == ['enabled']
+          - systemd_unit_verify_timers.results | map(attribute='status.ActiveState') | unique | list == ['active']
+          - systemd_unit_verify_gone.results | selectattr('stat.exists') | list | length == 0
+          - "'job-gone.service' not in ansible_facts.services"
+          - "'jq' in ansible_facts.packages"
+        fail_msg: "root: {{ root_out }} / user: {{ user_out }}"

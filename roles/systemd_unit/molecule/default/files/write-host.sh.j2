@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test job (template): {{ inventory_hostname }} is filled in by Ansible.
+set -eu
+printf 'user=%s\nhost=%s\n' "$(id -un)" "{{ inventory_hostname }}" > "${MARKER_FILE:?MARKER_FILE not set}"

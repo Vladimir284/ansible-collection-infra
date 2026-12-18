@@ -1,0 +1,22 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the job user
+      ansible.builtin.user:
+        name: molecule_job
+        system: true
+        create_home: false
+
+    # Removed again in converge (state: absent).
+    - name: Install a job that converge removes
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.systemd_unit
+      vars:
+        systemd_unit_jobs:
+          - name: job-gone
+            script: "{{ playbook_dir }}/files/write-marker.sh"
+            schedule: daily
+            environment:
+              MARKER_FILE: /tmp/job-gone.out
