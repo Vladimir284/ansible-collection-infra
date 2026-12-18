@@ -1,0 +1,58 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Lockout guard must refuse a login user without a Match User block
+      block:
+        - name: Run role for a user without a Match User block
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.ssh_harden
+          vars:
+            ssh_harden_login_user: nobody
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Lockout guard accepted a user without a Match User block.
+      rescue:
+        - name: Assert the failure came from the lockout guard
+          ansible.builtin.assert:
+            that: "'Lockout guard' in ansible_failed_result.msg"
+
+    - name: Guard must not have installed the drop-in
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-harden.conf
+      register: ssh_harden_converge_guard
+      failed_when: ssh_harden_converge_guard.stat.exists
+
+    - name: Create the admin user (key login)
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_admin
+        user_password: ""
+        user_ssh_authorized_keys:
+          - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPsQRoq/CEkWBNWGLZWP/3i9j+dChAgQmb3PCtL6Y17k molecule"
+
+    - name: Create a user that asks for password login
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_pw
+        user_password: molecule-secret
+        user_sshd_password_authentication: true
+
+    - name: Create a user without a Match User block
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.user
+      vars:
+        user_name: molecule_nossh
+        user_password: ""
+        user_sshd_config: false
+
+    # The docker connection logs in as root, so name the user Ansible would use.
+    - name: Harden sshd
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.ssh_harden
+      vars:
+        ssh_harden_login_user: molecule_admin

@@ -1,0 +1,12 @@
+---
+argument_specs:
+  main:
+    short_description: Strict sshd hardening. Key-only login for users allowed by the user role, no root, no passwords, no forwarding.
+    options:
+      ssh_harden_login_user:
+        type: str
+        default: ""
+        description:
+          - User Ansible logs in as. The role fails unless this user keeps public key login
+            through its C(Match User) block from the user role (lockout guard).
+          - Empty means it is detected automatically.

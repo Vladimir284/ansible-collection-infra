@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+# Strict sshd hardening. Loaded before all other drop-ins, so it wins:
+#   - global settings: the first value sshd reads is used
+#   - "Match all" settings: the first matching Match block that sets a keyword
+#     wins, so no later "Match User" block can relax them.
+
+# Public key login is off for everyone. The user role re-enables it per user
+# with "Match User <name> / PubkeyAuthentication yes": that is the allowlist.
+PubkeyAuthentication no
+
+# Log the fingerprint of the key used for each login.
+LogLevel VERBOSE
+
+# Seconds to complete the login.
+LoginGraceTime 30
+
+Match all
+    PermitRootLogin no
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PermitEmptyPasswords no
+    # One wrong key ends the connection: clients must offer the right key only
+    # (IdentitiesOnly yes).
+    MaxAuthTries 1
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    AllowStreamLocalForwarding no
+    GatewayPorts no
+    PermitTunnel no
+    X11Forwarding no
+    # Close sessions that stop responding (2 x 300 s).
+    ClientAliveInterval 300
+    ClientAliveCountMax 2
