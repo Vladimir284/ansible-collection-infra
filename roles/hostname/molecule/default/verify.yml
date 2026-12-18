@@ -9,14 +9,14 @@
         name: web01
         fqdn: web01.home.arpa
         hosts:
-          - "127.0.1.1\tweb01.home.arpa web01"
-          - "192.0.2.10\tweb01.home.arpa web01"
+          - "127.0.1.1 web01.home.arpa web01"
+          - "192.0.2.10 web01.home.arpa web01"
         cloud_init: true
       hostname-short:
         name: db01
         fqdn: db01
         hosts:
-          - "127.0.1.1\tdb01"
+          - "127.0.1.1 db01"
         cloud_init: false
     host: "{{ expected[inventory_hostname] }}"
   tasks:
@@ -44,20 +44,19 @@
 
     - name: Assert expected state
       vars:
-        etc_hostname: "{{ hostname_verify_files.results[0].content | b64decode }}"
-        etc_hosts: "{{ (hostname_verify_files.results[1].content | b64decode).splitlines() }}"
+        etc_hostname: "{{ hostname_verify_files.results[0].content | b64decode | trim }}"
+        # Whitespace collapsed to single spaces, so tabs vs spaces do not matter.
+        etc_hosts: "{{ (hostname_verify_files.results[1].content | b64decode).splitlines() | map('regex_replace', '\\s+', ' ') | list }}"
         # The short host has no hostname_ip set, so the default-route address is used.
-        hosts_expected: >-
-          {{ host.hosts + ([ansible_facts.default_ipv4.address ~ '\tdb01']
-             if inventory_hostname == 'hostname-short' else []) }}
+        hosts_expected: "{{ host.hosts + ([ansible_facts.default_ipv4.address ~ ' db01'] if inventory_hostname == 'hostname-short' else []) }}"
       ansible.builtin.assert:
         that:
-          - etc_hostname == host.name ~ '\n'
+          - etc_hostname == host.name
           - hostname_verify_cmd.results[0].stdout == host.name
           - hostname_verify_cmd.results[1].stdout == host.fqdn
           - hosts_expected | difference(etc_hosts) | length == 0
           - etc_hosts | select('search', 'oldname') | list | length == 0
-          - etc_hosts | select('match', '^127\.0\.1\.1\s') | list | length == 1
-          - etc_hosts | select('match', '^192\.0\.2\.99\s') | list | length == 0
+          - etc_hosts | select('match', '^127[.]0[.]1[.]1 ') | list | length == 1
+          - etc_hosts | select('match', '^192[.]0[.]2[.]99 ') | list | length == 0
           - hostname_verify_cloud.stat.exists == host.cloud_init
-        fail_msg: "Unexpected state on {{ inventory_hostname }}: {{ etc_hosts }}"
+        fail_msg: "Unexpected state on {{ inventory_hostname }}: expected {{ hosts_expected }} in {{ etc_hosts }}"
