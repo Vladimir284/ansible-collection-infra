@@ -12,6 +12,7 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 |------|-------------|
 | [user](roles/user/README.md) | Create a user with optional SSH keys, sudo / passwordless sudo and key-only SSH login. |
 | [ntp](roles/ntp/README.md) | Time synchronisation with chrony, as an NTP client or a LAN NTP server. |
+| [hostname](roles/hostname/README.md) | Set the hostname and its /etc/hosts entries (loopback and private address). |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 

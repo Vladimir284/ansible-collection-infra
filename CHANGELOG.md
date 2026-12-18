@@ -11,6 +11,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `ntp` role: time synchronisation with chrony, as an NTP client or a LAN NTP server.
+- `hostname` role: set the hostname and its /etc/hosts entries.
 
 ## [0.2.0] - 2026-12-17
 
