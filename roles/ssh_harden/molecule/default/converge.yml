@@ -19,11 +19,14 @@
           ansible.builtin.assert:
             that: "'Lockout guard' in ansible_failed_result.msg"
 
+    # Only meaningful on the first run: the idempotence run finds the drop-in
+    # installed by the hardening below.
     - name: Guard must not have installed the drop-in
       ansible.builtin.stat:
         path: /etc/ssh/sshd_config.d/00-harden.conf
       register: ssh_harden_converge_guard
       failed_when: ssh_harden_converge_guard.stat.exists
+      tags: molecule-idempotence-notest
 
     - name: Create the admin user (key login)
       ansible.builtin.include_role:
