@@ -1,0 +1,10 @@
+---
+# dns_nameservers is required and has no default (see meta/argument_specs.yml).
+# glibc uses the first 3 only; the role warns when more are given.
+
+# Search domains, e.g. [home.arpa]. Empty = no dns-search line.
+dns_search: []
+
+# iface stanza in /etc/network/interfaces that carries the DNS settings.
+# Defaults to the interface of the default route.
+dns_interface: "{{ ansible_facts.default_ipv4.interface | default('') }}"

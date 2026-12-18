@@ -1,0 +1,52 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    expected:
+      dns-search:
+        nameservers: [9.9.9.9, 1.1.1.1]
+        search: home.arpa example.com
+      dns-many:
+        nameservers: [9.9.9.9, 1.1.1.1, 8.8.8.8, 8.8.4.4]
+        search: ""
+    host: "{{ expected[inventory_hostname] }}"
+  tasks:
+    - name: Read /etc/network/interfaces
+      ansible.builtin.slurp:
+        src: /etc/network/interfaces
+      register: dns_verify_ifaces_text
+
+    - name: Stat /etc/resolv.conf
+      ansible.builtin.stat:
+        path: /etc/resolv.conf
+      register: dns_verify_resolv_stat
+
+    - name: Read /etc/resolv.conf
+      ansible.builtin.slurp:
+        src: /etc/resolv.conf
+      register: dns_verify_resolv
+
+    - name: Read service state
+      ansible.builtin.service_facts:
+
+    - name: Assert expected state
+      vars:
+        ifaces_text: "{{ dns_verify_ifaces_text.content | b64decode }}"
+        resolv: "{{ (dns_verify_resolv.content | b64decode).splitlines() }}"
+        # glibc reads the first 3 nameservers only.
+        used: "{{ host.nameservers[:3] | map('regex_replace', '^', 'nameserver ') | list }}"
+      ansible.builtin.assert:
+        that:
+          - "('dns-nameservers ' ~ host.nameservers | join(' ')) in ifaces_text"
+          - "(host.search | length > 0) == ('dns-search' in ifaces_text)"
+          - host.search | length == 0 or ('dns-search ' ~ host.search) in ifaces_text
+          - "'old.example' not in ifaces_text"
+          - "'dns-nameservers 203.0.113.53' in ifaces_text"
+          - "ifaces_text is search('iface eth0 inet6 auto\\n\\n')"
+          - dns_verify_resolv_stat.stat.islnk
+          - used | difference(resolv) | length == 0
+          - host.search | length == 0 or ('search ' ~ host.search) in resolv
+          - ansible_facts.services['resolvconf.service'].status == 'enabled'
+        fail_msg: "Unexpected state on {{ inventory_hostname }}: {{ ifaces_text }} / {{ resolv }}"

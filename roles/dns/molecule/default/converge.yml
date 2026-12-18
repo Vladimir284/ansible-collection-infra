@@ -1,0 +1,24 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Configure DNS
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.dns
+
+    - name: Interface without an ifupdown stanza must be refused
+      block:
+        - name: Run role for a missing interface
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.dns
+          vars:
+            dns_interface: eth9
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role accepted an interface without an ifupdown stanza.
+      rescue:
+        - name: Assert the failure came from the stanza check
+          ansible.builtin.assert:
+            that: "'No \"iface eth9 inet\" stanza' in ansible_failed_result.msg"

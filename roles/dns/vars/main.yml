@@ -1,0 +1,10 @@
+---
+dns_package: resolvconf
+dns_service: resolvconf
+dns_interfaces_file: /etc/network/interfaces
+# glibc MAXNS: resolv.conf entries beyond this are ignored.
+dns_max_nameservers: 3
+# Same record name the ifupdown hook of resolvconf uses at boot, so ifup and
+# this role write one record instead of two.
+dns_resolvconf_record: "{{ dns_interface }}.inet"
+dns_resolvconf_record_file: "/run/resolvconf/interface/{{ dns_resolvconf_record }}"
