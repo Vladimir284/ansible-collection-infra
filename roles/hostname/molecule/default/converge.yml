@@ -2,9 +2,6 @@
 - name: Converge
   hosts: all
   become: true
-  # Docker bind-mounts /etc/hosts, which cannot be replaced atomically.
-  environment:
-    ANSIBLE_UNSAFE_WRITES: "1"
   tasks:
     - name: Set hostname
       ansible.builtin.include_role:

@@ -2,10 +2,45 @@
 - name: Prepare
   hosts: all
   become: true
-  # Docker bind-mounts /etc/hosts, which cannot be replaced atomically.
-  environment:
-    ANSIBLE_UNSAFE_WRITES: "1"
   tasks:
+    # Docker bind-mounts /etc/hostname and /etc/hosts, which then cannot be
+    # replaced (hostnamectl and lineinfile rename a new file over them).
+    # Unmount them and keep their content as regular files.
+    - name: Find bind-mounted files
+      ansible.builtin.command:
+        cmd: "findmnt --mountpoint {{ item }}"
+      loop: [/etc/hostname, /etc/hosts]
+      register: hostname_prepare_mounts
+      changed_when: false
+      failed_when: false
+
+    - name: Read bind-mounted files
+      ansible.builtin.slurp:
+        src: "{{ item.item }}"
+      loop: "{{ hostname_prepare_mounts.results | selectattr('rc', 'eq', 0) }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: hostname_prepare_content
+
+    - name: Unmount bind-mounted files
+      ansible.builtin.command:
+        cmd: "umount {{ item.item }}"
+      loop: "{{ hostname_prepare_mounts.results | selectattr('rc', 'eq', 0) }}"
+      loop_control:
+        label: "{{ item.item }}"
+      changed_when: true
+
+    - name: Write them back as regular files
+      ansible.builtin.copy:
+        dest: "{{ item.source }}"
+        content: "{{ item.content | b64decode }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ hostname_prepare_content.results }}"
+      loop_control:
+        label: "{{ item.source }}"
+
     - name: Add a stale installer entry
       ansible.builtin.lineinfile:
         path: /etc/hosts

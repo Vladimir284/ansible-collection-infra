@@ -52,7 +52,7 @@ Host `web01` in the inventory becomes `web01.home.arpa`. Set `hostname_name` onl
 
 Molecule tests (Debian 13 containers, with and without a domain) run automatically in GitHub Actions on every push and pull request. See `molecule/default/`.
 
-Docker bind-mounts `/etc/hosts` into containers, so the tests set `ANSIBLE_UNSAFE_WRITES=1`. Real hosts do not need it.
+Docker bind-mounts `/etc/hostname` and `/etc/hosts` into containers; the test's `prepare.yml` unmounts them so they can be replaced. Real hosts do not need this.
 
 ## License
 
