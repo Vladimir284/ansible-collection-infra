@@ -6,15 +6,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- `ntp` role: time synchronisation with chrony, as an NTP client or a LAN NTP server.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
 
-- `user` role: create a user with optional SSH keys, sudo access and key-only SSH login.
 - `bootstrap` playbook: first-time setup of the Ansible user on machines without cloud-init.
 
-## [0.1.0] - 2026-11-25
+## [0.1.0] - 2026-12-09
 
 ### Added
 
 - Initial collection structure.
+- `user` role: create a user with optional SSH keys, sudo access and key-only SSH login.

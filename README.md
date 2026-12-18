@@ -11,6 +11,7 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 | Role | Description |
 |------|-------------|
 | [user](roles/user/README.md) | Create a user with optional SSH keys, sudo / passwordless sudo and key-only SSH login. |
+| [ntp](roles/ntp/README.md) | Time synchronisation with chrony, as an NTP client or a LAN NTP server. |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 
@@ -56,7 +57,7 @@ Add the collection to your project's `requirements.yml`:
 collections:
   - name: https://github.com/Vladimir284/ansible-collection-infra.git
     type: git
-    version: v0.2.0   # tag, branch or commit
+    version: v0.3.0   # tag, branch or commit
 ```
 
 Then install it:
