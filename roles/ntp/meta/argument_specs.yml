@@ -1,0 +1,31 @@
+---
+argument_specs:
+  main:
+    short_description: Time synchronisation with chrony, as an NTP client or a LAN NTP server.
+    options:
+      ntp_mode:
+        type: str
+        default: client
+        choices: [client, server]
+        description:
+          - C(client) only syncs the local clock.
+          - C(server) also serves time to the networks in ntp_allow.
+      ntp_servers:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Upstream NTP servers, each rendered as C(server <entry> iburst).
+          - Extra chrony options can be added to the string, e.g. C(ntp1.lan prefer).
+      ntp_pools:
+        type: list
+        elements: str
+        default: [2.debian.pool.ntp.org]
+        description: Upstream NTP pools, each rendered as C(pool <entry> iburst).
+      ntp_allow:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Server mode only. Networks (CIDR) allowed to query this server.
+          - Empty means any address may query.

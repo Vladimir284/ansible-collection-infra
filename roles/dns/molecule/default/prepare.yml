@@ -1,0 +1,70 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Docker bind-mounts /etc/resolv.conf, but resolvconf must replace it with
+    # a symlink. Unmount it and keep its content as a regular file.
+    - name: Check whether /etc/resolv.conf is a mount point
+      ansible.builtin.command:
+        cmd: findmnt --mountpoint /etc/resolv.conf
+      register: dns_prepare_mount
+      changed_when: false
+      failed_when: false
+
+    - name: Unmount /etc/resolv.conf and keep its content
+      when: dns_prepare_mount.rc == 0
+      block:
+        - name: Read /etc/resolv.conf
+          ansible.builtin.slurp:
+            src: /etc/resolv.conf
+          register: dns_prepare_resolv
+
+        - name: Unmount /etc/resolv.conf
+          ansible.builtin.command:
+            cmd: umount /etc/resolv.conf
+          changed_when: true
+
+        - name: Write /etc/resolv.conf as a regular file
+          ansible.builtin.copy:
+            dest: /etc/resolv.conf
+            content: "{{ dns_prepare_resolv.content | b64decode }}"
+            owner: root
+            group: root
+            mode: "0644"
+
+    # The container has no ifupdown, so /etc/network does not exist yet.
+    - name: Create /etc/network
+      ansible.builtin.file:
+        path: /etc/network
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # eth0 is the container's default route. eth1 and the inet6 stanza must
+    # stay untouched; the old dns-search on dns-many must be removed.
+    - name: Write an ifupdown configuration
+      ansible.builtin.copy:
+        dest: /etc/network/interfaces
+        content: |
+          auto lo
+          iface lo inet loopback
+
+          auto eth0
+          iface eth0 inet static
+              address 192.0.2.10/24
+              gateway 192.0.2.1
+          {% if inventory_hostname == 'dns-many' %}
+              dns-search old.example
+          {% endif %}
+
+          iface eth0 inet6 auto
+
+          auto eth1
+          iface eth1 inet static
+              address 198.51.100.10/24
+              dns-nameservers 203.0.113.53
+        owner: root
+        group: root
+        mode: "0644"

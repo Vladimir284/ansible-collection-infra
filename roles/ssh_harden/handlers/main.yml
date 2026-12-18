@@ -1,0 +1,7 @@
+---
+# Reload, not restart: sshd re-reads its config, open sessions (including
+# Ansible's own connection) stay up.
+- name: Reload sshd
+  ansible.builtin.service:
+    name: "{{ ssh_harden_service }}"
+    state: reloaded

@@ -1,0 +1,5 @@
+---
+# User Ansible logs in as. The role refuses to harden sshd unless this user
+# keeps public key login through its "Match User" block from the user role.
+# Empty = detected automatically (the SSH login user of this play).
+ssh_harden_login_user: ""

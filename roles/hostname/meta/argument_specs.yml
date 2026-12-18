@@ -1,0 +1,21 @@
+---
+argument_specs:
+  main:
+    short_description: Set the hostname and its /etc/hosts entries.
+    options:
+      hostname_name:
+        type: str
+        default: "{{ inventory_hostname_short }}"
+        description: Short hostname, written to /etc/hostname.
+      hostname_domain:
+        type: str
+        default: ""
+        description:
+          - DNS domain, e.g. C(home.arpa). The FQDN is C(<hostname_name>.<hostname_domain>).
+          - Empty means no FQDN, only the short name is used.
+      hostname_ip:
+        type: str
+        default: "{{ ansible_facts.default_ipv4.address }}"
+        description:
+          - Private address of the host, mapped to the FQDN and short name in /etc/hosts.
+          - Defaults to the address of the default route. Empty means no such entry.

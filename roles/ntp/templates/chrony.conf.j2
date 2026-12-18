@@ -1,0 +1,49 @@
+# {{ ansible_managed }}
+# See chrony.conf(5). Host-specific additions belong in /etc/chrony/conf.d/*.conf.
+
+# Include configuration files found in /etc/chrony/conf.d.
+confdir /etc/chrony/conf.d
+
+# Upstream time sources.
+{% for server in ntp_servers %}
+server {{ server }} iburst
+{% endfor %}
+{% for pool in ntp_pools %}
+pool {{ pool }} iburst
+{% endfor %}
+
+# Use NTP sources found in /etc/chrony/sources.d.
+sourcedir /etc/chrony/sources.d
+
+# Location of the file containing ID/key pairs for NTP authentication.
+keyfile /etc/chrony/chrony.keys
+
+# File into which chronyd stores the rate information.
+driftfile /var/lib/chrony/chrony.drift
+
+# Save NTS keys and cookies.
+ntsdumpdir /var/lib/chrony
+
+# Log files location.
+logdir /var/log/chrony
+
+# Stop bad estimates upsetting machine clock.
+maxupdateskew 100.0
+
+# Sync the real-time clock (every 11 minutes).
+rtcsync
+
+# Step the clock if it is off by more than 1 second, in the first 3 updates only.
+makestep 1 3
+
+# Get TAI-UTC offset and leap seconds from the system tz database.
+leapsectz right/UTC
+{% if ntp_mode == 'server' %}
+
+# Serve time to other hosts.
+{% for network in ntp_allow %}
+allow {{ network }}
+{% else %}
+allow
+{% endfor %}
+{% endif %}

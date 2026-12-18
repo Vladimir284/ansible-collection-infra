@@ -1,0 +1,6 @@
+{% if dns_search | length > 0 %}
+search {{ dns_search | join(' ') }}
+{% endif %}
+{% for nameserver in dns_nameservers %}
+nameserver {{ nameserver }}
+{% endfor %}

@@ -1,0 +1,3 @@
+---
+ssh_harden_service: ssh
+ssh_harden_dropin: /etc/ssh/sshd_config.d/00-harden.conf

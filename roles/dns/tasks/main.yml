@@ -1,0 +1,121 @@
+---
+- name: Require at least one nameserver
+  ansible.builtin.assert:
+    that: dns_nameservers | length > 0
+    fail_msg: Set dns_nameservers to a list of DNS servers.
+    quiet: true
+
+- name: "WARNING: too many nameservers"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ dns_nameservers | length }} nameservers given, but the system resolver
+      only uses the first {{ dns_max_nameservers }}:
+      {{ dns_nameservers[:dns_max_nameservers] | join(', ') }}.
+      Ignored: {{ dns_nameservers[dns_max_nameservers:] | join(', ') }}.
+  when: dns_nameservers | length > dns_max_nameservers
+
+# dns_interface defaults to a network fact; gather it when the play did not.
+- name: Gather network facts
+  ansible.builtin.setup:
+    gather_subset: [network]
+  when: ansible_facts.default_ipv4 is not defined
+
+- name: Read service state
+  ansible.builtin.service_facts:
+
+- name: Refuse hosts managed by systemd-resolved
+  ansible.builtin.assert:
+    that: (ansible_facts.services['systemd-resolved.service'] | default({})).state | default('') != 'running'
+    fail_msg: >-
+      systemd-resolved is running and manages /etc/resolv.conf.
+      This role only supports ifupdown with resolvconf.
+    quiet: true
+
+- name: Check for /etc/network/interfaces
+  ansible.builtin.stat:
+    path: "{{ dns_interfaces_file }}"
+  register: dns_interfaces_stat
+
+- name: Read /etc/network/interfaces
+  ansible.builtin.slurp:
+    src: "{{ dns_interfaces_file }}"
+  register: dns_interfaces_content
+  when: dns_interfaces_stat.stat.exists
+
+- name: Refuse hosts without an ifupdown stanza for the interface
+  ansible.builtin.assert:
+    that:
+      - dns_interface | length > 0
+      - dns_interfaces_stat.stat.exists
+      - (dns_interfaces_content.content | b64decode) is search('(?m)^\s*iface\s+' ~ (dns_interface | regex_escape) ~ '\s+inet\s')
+    fail_msg: >-
+      No "iface {{ dns_interface }} inet" stanza in {{ dns_interfaces_file }}.
+      This role only supports hosts networked by ifupdown (/etc/network/interfaces).
+      Set dns_interface if the DNS settings belong to another interface.
+    quiet: true
+
+- name: Install resolvconf
+  ansible.builtin.apt:
+    name: "{{ dns_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable and start resolvconf
+  ansible.builtin.service:
+    name: "{{ dns_service }}"
+    enabled: true
+    state: started
+
+- name: Set dns-nameservers in /etc/network/interfaces
+  community.general.interfaces_file:
+    dest: "{{ dns_interfaces_file }}"
+    iface: "{{ dns_interface }}"
+    address_family: inet
+    option: dns-nameservers
+    value: "{{ dns_nameservers | join(' ') }}"
+    state: present
+
+- name: Set dns-search in /etc/network/interfaces
+  community.general.interfaces_file:
+    dest: "{{ dns_interfaces_file }}"
+    iface: "{{ dns_interface }}"
+    address_family: inet
+    option: dns-search
+    value: "{{ dns_search | join(' ') if dns_search | length > 0 else omit }}"
+    state: "{{ 'present' if dns_search | length > 0 else 'absent' }}"
+
+# Apply now without restarting networking (which could drop the SSH session):
+# load the same record that ifup would create on the next boot.
+- name: Read current resolvconf record
+  ansible.builtin.slurp:
+    src: "{{ dns_resolvconf_record_file }}"
+  register: dns_record_current
+  failed_when: false
+
+- name: Load DNS settings into resolvconf
+  ansible.builtin.command:
+    cmd: "resolvconf -a {{ dns_resolvconf_record }}"
+    stdin: "{{ dns_record_wanted }}"
+    stdin_add_newline: false
+  vars:
+    dns_record_wanted: "{{ lookup('ansible.builtin.template', 'resolvconf-record.j2') }}"
+  when: (dns_record_current.content | default('') | b64decode) != dns_record_wanted
+  changed_when: true
+
+# Installing resolvconf keeps the previous /etc/resolv.conf as an extra record
+# (original.resolvconf) until the next reboot, mixing old nameservers into
+# resolv.conf. Remove it so only the configured servers are used.
+- name: Find records left by the resolvconf installation
+  ansible.builtin.find:
+    paths: /run/resolvconf/interface
+    patterns: "original*"
+  register: dns_original_records
+
+- name: Remove records left by the resolvconf installation
+  ansible.builtin.command:
+    cmd: "resolvconf -d {{ item.path | basename }}"
+  loop: "{{ dns_original_records.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  changed_when: true

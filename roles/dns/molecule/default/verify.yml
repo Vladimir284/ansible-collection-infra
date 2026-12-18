@@ -1,0 +1,82 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    expected:
+      dns-search:
+        nameservers: [9.9.9.9, 1.1.1.1]
+        search: home.arpa example.com
+      dns-many:
+        nameservers: [9.9.9.9, 1.1.1.1, 8.8.8.8, 8.8.4.4]
+        search: ""
+    host: "{{ expected[inventory_hostname] }}"
+  tasks:
+    - name: Read /etc/network/interfaces
+      ansible.builtin.slurp:
+        src: /etc/network/interfaces
+      register: dns_verify_ifaces_text
+
+    - name: Stat /etc/resolv.conf
+      ansible.builtin.stat:
+        path: /etc/resolv.conf
+      register: dns_verify_resolv_stat
+
+    - name: Read /etc/resolv.conf
+      ansible.builtin.slurp:
+        src: /etc/resolv.conf
+      register: dns_verify_resolv
+
+    - name: Read service state
+      ansible.builtin.service_facts:
+
+    - name: Parse the files
+      ansible.builtin.set_fact:
+        dns_verify_ifaces_str: "{{ dns_verify_ifaces_text.content | b64decode }}"
+        # Whitespace collapsed to single spaces, so indentation and tabs do not matter.
+        dns_verify_ifaces_lines: "{{ (dns_verify_ifaces_text.content | b64decode).splitlines() | map('trim') | map('regex_replace', '\\s+', ' ') | list }}"
+        dns_verify_resolv_lines: "{{ (dns_verify_resolv.content | b64decode).splitlines() | map('trim') | map('regex_replace', '\\s+', ' ') | list }}"
+
+    - name: Assert dns-nameservers in /etc/network/interfaces
+      ansible.builtin.assert:
+        that:
+          - ('dns-nameservers ' ~ (host.nameservers | join(' '))) in dns_verify_ifaces_lines
+          # Only eth0 inet and the untouched eth1 carry dns-nameservers (not eth0 inet6).
+          - dns_verify_ifaces_lines | select('match', '^dns-nameservers ') | list | length == 2
+          - "'dns-nameservers 203.0.113.53' in dns_verify_ifaces_lines"
+        fail_msg: "{{ dns_verify_ifaces_lines }}"
+
+    - name: Assert dns-search in /etc/network/interfaces
+      ansible.builtin.assert:
+        that:
+          - host.search | length == 0 or ('dns-search ' ~ host.search) in dns_verify_ifaces_lines
+          - host.search | length > 0 or dns_verify_ifaces_lines | select('match', '^dns-search') | list | length == 0
+          - "'old.example' not in dns_verify_ifaces_str"
+        fail_msg: "{{ dns_verify_ifaces_lines }}"
+
+    - name: Assert /etc/resolv.conf is managed by resolvconf
+      ansible.builtin.assert:
+        that: dns_verify_resolv_stat.stat.islnk
+        fail_msg: "/etc/resolv.conf is not a symlink: {{ dns_verify_resolv_stat.stat }}"
+
+    - name: Assert nameservers and search in /etc/resolv.conf
+      vars:
+        # Exactly the configured servers and search line, nothing left over from
+        # before (e.g. the original resolv.conf kept by the resolvconf package).
+        # resolvconf writes at most 3 nameservers, glibc would not read more.
+        nameservers_expected: "{{ host.nameservers[:3] | map('regex_replace', '^', 'nameserver ') | list }}"
+        nameservers_found: "{{ dns_verify_resolv_lines | select('match', '^nameserver ') | list }}"
+        search_expected: "{{ ['search ' ~ host.search] if host.search | length > 0 else [] }}"
+        search_found: "{{ dns_verify_resolv_lines | select('match', '^(search|domain) ') | list }}"
+      ansible.builtin.assert:
+        that:
+          - nameservers_found[:3] == nameservers_expected
+          - nameservers_found | length <= host.nameservers | length
+          - search_found == search_expected
+        fail_msg: "expected {{ nameservers_expected }} and {{ search_expected }} in {{ dns_verify_resolv_lines }}"
+
+    - name: Assert resolvconf is enabled
+      ansible.builtin.assert:
+        that: ansible_facts.services['resolvconf.service'].status in ['enabled', 'static', 'alias']
+        fail_msg: "{{ ansible_facts.services['resolvconf.service'] | default('resolvconf.service not found') | to_json }}"

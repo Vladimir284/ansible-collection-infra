@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: ssh_harden
+  namespace: vladisadmin
+  author: Vladimir284
+  description: Strict sshd hardening. Key-only login for users allowed by the user role, no root, no passwords, no forwarding.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - ssh
+    - sshd
+    - security
+    - hardening
+
+dependencies: []

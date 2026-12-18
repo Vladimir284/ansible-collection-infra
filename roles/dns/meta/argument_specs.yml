@@ -1,0 +1,23 @@
+---
+argument_specs:
+  main:
+    short_description: DNS resolver settings with resolvconf and /etc/network/interfaces.
+    options:
+      dns_nameservers:
+        type: list
+        elements: str
+        required: true
+        description:
+          - DNS servers, in order of preference.
+          - Only the first 3 are used by the system resolver; the role warns when more are given.
+      dns_search:
+        type: list
+        elements: str
+        default: []
+        description: Search domains. Empty removes the dns-search line.
+      dns_interface:
+        type: str
+        default: "{{ ansible_facts.default_ipv4.interface }}"
+        description:
+          - iface stanza in /etc/network/interfaces that carries the DNS settings.
+          - Defaults to the interface of the default route.

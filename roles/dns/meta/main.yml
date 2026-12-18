@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: dns
+  namespace: vladisadmin
+  author: Vladimir284
+  description: DNS resolver settings with resolvconf and /etc/network/interfaces.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - dns
+    - resolvconf
+    - networking
+
+dependencies: []

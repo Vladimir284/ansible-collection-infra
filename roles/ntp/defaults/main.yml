@@ -1,0 +1,15 @@
+---
+# client: only syncs its own clock. server: also serves time to other hosts.
+ntp_mode: client
+
+# Upstream NTP servers, each rendered as "server <entry> iburst".
+# Extra chrony options can go in the string, e.g. "ntp1.lan prefer".
+ntp_servers: []
+
+# Upstream NTP pools, each rendered as "pool <entry> iburst".
+ntp_pools:
+  - 2.debian.pool.ntp.org
+
+# Server mode only: networks allowed to query this server.
+# Empty = any address may query.
+ntp_allow: []

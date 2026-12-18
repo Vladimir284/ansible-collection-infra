@@ -1,0 +1,7 @@
+---
+hostname_fqdn: "{{ hostname_name ~ ('.' ~ hostname_domain if hostname_domain | length > 0 else '') }}"
+# Names for /etc/hosts: FQDN first (canonical name), then the short name.
+hostname_hosts_names: "{{ [hostname_fqdn, hostname_name] | unique | join(' ') }}"
+hostname_label_regex: "[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+hostname_cloud_init_dir: /etc/cloud
+hostname_cloud_init_dropin: /etc/cloud/cloud.cfg.d/99-hostname.cfg

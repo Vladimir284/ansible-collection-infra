@@ -34,6 +34,8 @@ All optional settings are reversible: setting a flag back to `false` removes the
 
 With the defaults and no `user_ssh_authorized_keys`, the user cannot log in over SSH at all (only locally / via `su`).
 
+On hosts hardened by the [ssh_harden](../ssh_harden/README.md) role, this role's `Match User` block is what allows the user to log in with a key (`user_sshd_config: false` means no SSH login at all), and `user_sshd_password_authentication` has no effect: password login stays off.
+
 ### Password and Ansible Vault
 
 > **Warning:** the default `user_password: changeme` is a placeholder. The role **fails** while it is in use, so always override it with a value from Ansible Vault (or `""` for no password).
