@@ -62,7 +62,7 @@ Add the collection to your project's `requirements.yml`:
 collections:
   - name: https://github.com/Vladimir284/ansible-collection-infra.git
     type: git
-    version: v0.4.0   # tag, branch or commit
+    version: v0.5.0   # tag, branch or commit
 ```
 
 Then install it:
@@ -103,7 +103,11 @@ source .venv/bin/activate   # leave with: deactivate
 - Run all checks: `pre-commit run --all-files`
 - Test a role: push or open a pull request; the Molecule workflow tests every role that has a `molecule/` scenario
 - Update hook versions: `pre-commit autoupdate`
-- Release: bump `version` in `galaxy.yml`, update `CHANGELOG.md`, then push a matching tag (`v1.2.3`).
+- Release (example for 1.2.3):
+  1. On `develop`: set `version: 1.2.3` in `galaxy.yml` and move the `Unreleased` entries in `CHANGELOG.md` under `## [1.2.3] - <date>`.
+  2. Merge `develop` into `main` (pull request) and wait for the checks.
+  3. Tag the merged `main`, not `develop`: `git switch main && git pull && git tag v1.2.3 && git push origin v1.2.3`.
+  The release workflow refuses a tag that does not match `galaxy.yml` or has no `CHANGELOG.md` entry.
 
 To remove everything, delete the `.venv/` directory.
 

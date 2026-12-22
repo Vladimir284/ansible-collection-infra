@@ -6,9 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 
 - `firewall` role: host firewall with nftables, with built-in SSH access, lockout checks, automatic rollback and a try mode.
+
+### Changed
+
+- `systemd_unit` role: `environment` is optional for every job; an empty `environment:` or `packages:` now means none instead of failing validation. The README states that what a script does (paths, logging, ...) is up to the sysadmin.
+
+### Note
+
+- 0.4.0 was never published: its tag pointed at a commit that still had version 0.3.0. Its changes below are released with 0.5.0.
 
 ## [0.4.0] - 2026-12-18
 
