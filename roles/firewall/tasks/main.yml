@@ -191,18 +191,29 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Write the firewall config
+# Check the rules in a temporary file first: the template module makes its
+# backup before "validate" runs, so a rejected config would leave a backup.
+- name: Check the rules with nft
   block:
-    - name: Write {{ firewall_config }}
+    - name: Create a temporary file for the check
+      ansible.builtin.tempfile:
+        suffix: .nft
+      register: firewall_check_file
+      changed_when: false
+
+    - name: Render the rules into the temporary file
       ansible.builtin.template:
         src: nftables.conf.j2
-        dest: "{{ firewall_config }}"
+        dest: "{{ firewall_check_file.path }}"
         owner: root
         group: root
-        mode: "0755"
-        backup: true
-        validate: /usr/sbin/nft -c -f %s
-      register: firewall_written
+        mode: "0600"
+      changed_when: false
+
+    - name: Check the rules with nft -c
+      ansible.builtin.command:
+        argv: [nft, -c, -f, "{{ firewall_check_file.path }}"]
+      changed_when: false
   rescue:
     - name: Stop on rules nft rejects
       ansible.builtin.fail:
@@ -210,6 +221,23 @@
           nft rejected the rules, so nothing was changed. Check the addresses and ports in
           firewall_ssh_sources, firewall_rules and firewall_output_rules.
           nft said: {{ ansible_failed_result.stderr | default(ansible_failed_result.msg) }}
+  always:
+    - name: Remove the temporary file
+      ansible.builtin.file:
+        path: "{{ firewall_check_file.path }}"
+        state: absent
+      changed_when: false
+      when: firewall_check_file.path is defined
+
+- name: Write {{ firewall_config }}
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: "{{ firewall_config }}"
+    owner: root
+    group: root
+    mode: "0755"
+    backup: true
+  register: firewall_written
 
 - name: Check the firewall table is loaded
   ansible.builtin.command:
