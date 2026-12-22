@@ -1,0 +1,19 @@
+---
+# Firewall settings shared by converge and verify. The "client" network
+# namespace (10.99.0.2, see ../prepare.yml) plays a second machine.
+firewall_ssh_sources: [10.99.0.0/24, "fd99::/64"]
+firewall_rules: "{{ firewall_test_rules }}"
+firewall_test_rules:
+  - name: block-client
+    port: 8082
+    sources: [10.99.0.2]
+    action: reject
+  - name: web
+    port: [8080, "9000-9010"]
+  - name: dns
+    port: 53
+    proto: [tcp, udp]
+    sources: [192.168.0.0/16, "fd00::/8"]
+  # Allowed for everyone else; the client is rejected by block-client above.
+  - name: alt
+    port: 8082

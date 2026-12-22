@@ -1,0 +1,114 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/test.yml
+  vars:
+    # Connect from the client namespace; rc 0 = open, 124 = timed out (dropped),
+    # anything else = refused (rejected).
+    firewall_probe: "ip netns exec client timeout 3 bash -c '</dev/tcp/10.99.0.1/PORT'"
+  tasks:
+    - name: Probe ports from the client
+      ansible.builtin.command:
+        cmd: "{{ firewall_probe | replace('PORT', item | string) }}"
+      register: firewall_verify_probe
+      changed_when: false
+      failed_when: false
+      loop: [22, 8080, 9005, 8081, 8082]
+
+    - name: Read the firewall state
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, nftables]
+      register: firewall_verify_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Read the rollback timer
+      ansible.builtin.command:
+        argv: [systemctl, is-active, firewall-rollback.timer]
+      register: firewall_verify_timer
+      changed_when: false
+      failed_when: false
+
+    - name: Find config backups
+      ansible.builtin.find:
+        paths: /etc
+        patterns: "nftables.conf.*~"
+      register: firewall_verify_backups
+
+    - name: Assert the firewall works
+      vars:
+        rc: "{{ firewall_verify_probe.results | items2dict(key_name='item', value_name='rc') }}"
+      ansible.builtin.assert:
+        that:
+          - rc[22] == 0      # ssh rule
+          - rc[8080] == 0    # web
+          - rc[9005] == 0    # web, range
+          - rc[8081] == 124  # no rule: dropped
+          - rc[8082] not in [0, 124]  # block-client: rejected
+          - firewall_verify_enabled.stdout == 'enabled'
+          - firewall_verify_timer.rc != 0
+          - firewall_verify_backups.matched == 0
+        fail_msg: "probe rc: {{ rc }}, nftables: {{ firewall_verify_enabled.stdout }}"
+
+    # Try mode: new rules for 20 seconds, then the previous ones come back.
+    - name: Try rules that open 8081 (and drop output)
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.firewall
+      vars:
+        firewall_try: true
+        firewall_rollback_timeout: 20
+        firewall_rules: "{{ firewall_test_rules + [{'name': 'try', 'port': 8081}] }}"
+        firewall_output_policy: drop
+        firewall_output_rules: [{name: web-out, port: 443, destinations: [10.99.0.2]}]
+
+    - name: Probe 8081 while trying
+      ansible.builtin.command:
+        cmd: "{{ firewall_probe | replace('PORT', '8081') }}"
+      changed_when: false
+
+    - name: A run during the try must be refused
+      block:
+        - name: Run role while the rollback is pending
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.firewall
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role ran while a rollback was pending.
+      rescue:
+        - name: Assert the failure names the pending rollback
+          ansible.builtin.assert:
+            that: "'rollback is pending' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
+
+    - name: Wait for the rollback
+      ansible.builtin.pause:
+        seconds: 22
+
+    - name: Probe 8081 after the rollback
+      ansible.builtin.command:
+        cmd: "{{ firewall_probe | replace('PORT', '8081') }}"
+      register: firewall_verify_after
+      changed_when: false
+      failed_when: firewall_verify_after.rc != 124
+
+    - name: Read the config after the rollback
+      ansible.builtin.slurp:
+        src: /etc/nftables.conf
+      register: firewall_verify_config
+
+    - name: Find config backups after the rollback
+      ansible.builtin.find:
+        paths: /etc
+        patterns: "nftables.conf.*~"
+      register: firewall_verify_backups_after
+
+    - name: Assert the rollback restored the config
+      ansible.builtin.assert:
+        that:
+          - (firewall_verify_config.content | b64decode) is not search('comment "try"')
+          - (firewall_verify_config.content | b64decode) is search('policy accept')
+          - firewall_verify_backups_after.matched == 0

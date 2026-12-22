@@ -1,0 +1,32 @@
+---
+# Required, no default: who may connect to SSH (IPv4/IPv6 addresses or CIDRs).
+# Use ["0.0.0.0/0", "::/0"] to allow SSH from anywhere.
+# firewall_ssh_sources: []
+
+# Inbound rules of this host, usually in host_vars/<host>.yml.
+# See README.md for the keys of each rule.
+firewall_rules: []
+
+# Outbound: accept (default) allows everything out; drop allows only
+# firewall_output_rules (plus replies, loopback and ICMP).
+firewall_output_policy: accept
+firewall_output_rules: []
+
+# Log dropped packets to the kernel log / journal (rate-limited).
+firewall_log_dropped: true
+
+# Seconds after which a change is rolled back unless a fresh SSH connection
+# succeeds with the new rules.
+firewall_rollback_timeout: 60
+
+# true = apply the rules for firewall_rollback_timeout seconds only, then
+# restore the previous ones: try out new rules without risk.
+firewall_try: false
+
+# SSH port to allow. 0 = the port of the current Ansible SSH connection
+# (22 when Ansible does not connect over SSH).
+firewall_ssh_port: 0
+
+# Address the lockout check expects in firewall_ssh_sources.
+# Empty = the address of the current Ansible SSH connection.
+firewall_ssh_client: ""
