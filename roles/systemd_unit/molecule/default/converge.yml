@@ -22,6 +22,15 @@
             user: molecule_job
             environment:
               MARKER_FILE: /tmp/job-user.out
+          # No environment at all: left out, and left empty.
+          - name: job-noenv
+            script: "{{ playbook_dir }}/files/write-name.sh"
+            schedule: daily
+          - name: job-blank
+            script: "{{ playbook_dir }}/files/write-name.sh"
+            schedule: daily
+            environment:
+            packages:
           - name: job-gone
             state: absent
 

@@ -1,6 +1,8 @@
 ---
 # ---------------------------------------------------------------------------
 # Validate everything first: nothing is changed unless every job is valid.
+# What a script does (its paths, logging, ...) is up to the sysadmin: the
+# role only installs it and sets up its service and timer.
 # ---------------------------------------------------------------------------
 # set_fact survives between role calls in one play: start empty each time.
 - name: Reset the job list
@@ -9,7 +11,11 @@
 
 - name: Fill in job defaults
   ansible.builtin.set_fact:
-    systemd_unit_all: "{{ systemd_unit_all + [systemd_unit_job_defaults | combine(systemd_unit_job)] }}"
+    # An empty "environment:" or "packages:" (null) means none, like leaving it out.
+    systemd_unit_all: >-
+      {{ systemd_unit_all + [systemd_unit_job_defaults | combine(systemd_unit_job, {
+           'environment': systemd_unit_job.environment | default({}, true),
+           'packages': systemd_unit_job.packages | default([], true)})] }}
   loop: "{{ systemd_unit_jobs }}"
   loop_control:
     loop_var: systemd_unit_job

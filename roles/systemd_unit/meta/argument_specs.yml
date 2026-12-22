@@ -38,10 +38,10 @@ argument_specs:
             description: User the script runs as. Must exist.
           environment:
             type: dict
-            default: {}
-            description: Environment variables for the script.
+            description:
+              - Environment variables for the script. Optional; leave it out (or empty) for none.
+              - The role adds no variables of its own, so scripts must not depend on any being set.
           packages:
             type: list
             elements: str
-            default: []
             description: Debian packages the script needs, installed before the job is set up.

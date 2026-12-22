@@ -45,7 +45,7 @@ systemd_unit_jobs:
 | `schedule` | **required when present** | When to run: a systemd `OnCalendar` expression (see below). |
 | `description` | the name | Shown in `systemctl status`. |
 | `user` | `root` | User the script runs as. Must already exist (e.g. created by the user role). |
-| `environment` | `{}` | Environment variables for the script: use them for settings like paths, files and targets. |
+| `environment` | none | Optional environment variables for the script, for settings like paths, files and targets. Leave it out (or empty) when the script needs none. |
 | `packages` | `[]` | Debian packages the script needs, installed before the job is set up. |
 
 Unknown keys (typos like `shedule`) make the role fail.
@@ -63,6 +63,16 @@ Unknown keys (typos like `shedule`) make the role fail.
 Check an expression on any Debian host with `systemd-analyze calendar "<expression>"`; the role does the same and fails on invalid ones.
 
 ### Environment in scripts
+
+`environment` is optional: the role sets no variables of its own, and a job without `environment` runs its script with systemd's minimal default environment. A script that needs no settings works as it is:
+
+```yaml
+  - name: apt-cleanup
+    script: "{{ playbook_dir }}/scripts/apt-cleanup.sh"
+    schedule: weekly
+```
+
+When a script does take settings, read them with a default or fail clearly when one is missing:
 
 ```bash
 #!/bin/bash
@@ -86,6 +96,8 @@ Values may contain spaces, quotes and `%`; the role escapes them for systemd.
 - A changed schedule restarts the timer; a changed script is used from the next run.
 
 ## Safety
+
+The role installs each script and sets up its service and timer. What the script itself does (the directories it uses, its logging, its error handling and so on) is up to you: the role does not inspect script contents. A script that fails shows up in `systemctl --failed` and the journal.
 
 The role checks all jobs before changing anything and fails with a clear message on:
 
@@ -111,7 +123,7 @@ systemctl --failed                        # jobs whose last run failed
 
 ## Testing
 
-Molecule tests (Debian 13 container) run jobs as root and as another user, a templated script, `state: absent`, and the refusal of invalid input. They run automatically in GitHub Actions on every push and pull request. See `molecule/default/`.
+Molecule tests (Debian 13 container) run jobs as root and as another user, a templated script, jobs without any environment, `state: absent`, and the refusal of invalid input. They run automatically in GitHub Actions on every push and pull request. See `molecule/default/`.
 
 ## License
 
