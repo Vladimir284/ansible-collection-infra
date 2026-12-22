@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `firewall` role: host firewall with nftables, with built-in SSH access, lockout checks, automatic rollback and a try mode.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
