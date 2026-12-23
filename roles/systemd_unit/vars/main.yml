@@ -1,0 +1,17 @@
+---
+systemd_unit_script_dir: /usr/local/libexec/systemd_unit
+systemd_unit_unit_dir: /etc/systemd/system
+# First line of every unit file this role writes. Units without it are never
+# overwritten or removed.
+systemd_unit_marker: "# Managed by vladisadmin.infra.systemd_unit"
+systemd_unit_name_regex: "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+systemd_unit_env_name_regex: "^[A-Za-z_][A-Za-z0-9_]*$"
+# Defaults of each job item, merged under the item by the role.
+systemd_unit_job_defaults:
+  state: present
+  user: root
+  environment: {}
+  packages: []
+# One backslash (YAML single quotes: no escaping), used to escape
+# environment values in the unit file without Jinja escape sequences.
+systemd_unit_backslash: '\'

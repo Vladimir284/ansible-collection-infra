@@ -25,7 +25,13 @@ jobs:
         run: |
           version=$(grep '^version:' galaxy.yml | awk '{print $2}')
           test "v${version}" = "${GITHUB_REF_NAME}" \
-            || { echo "Tag ${GITHUB_REF_NAME} != galaxy.yml version ${version}"; exit 1; }
+            || { echo "Tag ${GITHUB_REF_NAME} != galaxy.yml version ${version}. Tag the commit where galaxy.yml has this version (merged main)."; exit 1; }
+
+      - name: Check CHANGELOG.md has an entry for the version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^## \[${version}\]" CHANGELOG.md \
+            || { echo "CHANGELOG.md has no '## [${version}]' section."; exit 1; }
 
       - name: Build collection
         run: ansible-galaxy collection build

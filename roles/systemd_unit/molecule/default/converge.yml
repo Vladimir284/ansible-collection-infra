@@ -1,0 +1,62 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Configure jobs
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.systemd_unit
+      vars:
+        systemd_unit_jobs:
+          - name: job-root
+            description: Root job 100%
+            script: "{{ playbook_dir }}/files/write-marker.sh"
+            schedule: "*-*-* 03:00"
+            environment:
+              MARKER_FILE: /tmp/job-root.out
+              GREETING: say "hi" 100%
+            packages: [jq]
+          - name: job-user
+            script: "{{ playbook_dir }}/files/write-host.sh.j2"
+            schedule: hourly
+            user: molecule_job
+            environment:
+              MARKER_FILE: /tmp/job-user.out
+          # No environment at all: left out, and left empty.
+          - name: job-noenv
+            script: "{{ playbook_dir }}/files/write-name.sh"
+            schedule: daily
+          - name: job-blank
+            script: "{{ playbook_dir }}/files/write-name.sh"
+            schedule: daily
+            environment:
+            packages:
+          - name: job-gone
+            state: absent
+
+    - name: Invalid input must be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - case: invalid schedule
+          expect: invalid schedule
+          jobs: [{name: bad-schedule, script: "{{ playbook_dir }}/files/write-marker.sh", schedule: dialy}]
+        - case: duplicate names
+          expect: must be unique
+          jobs:
+            - {name: twice, script: "{{ playbook_dir }}/files/write-marker.sh", schedule: daily}
+            - {name: twice, script: "{{ playbook_dir }}/files/write-marker.sh", schedule: daily}
+        - case: unknown key
+          expect: shedule
+          jobs: [{name: typo, script: "{{ playbook_dir }}/files/write-marker.sh", shedule: daily}]
+        - case: missing user
+          expect: does not exist
+          jobs: [{name: no-user, script: "{{ playbook_dir }}/files/write-marker.sh", schedule: daily, user: nobody_here}]
+        - case: missing script
+          expect: needs 'script' and 'schedule'
+          jobs: [{name: no-script, schedule: daily}]
+        - case: name of a system unit
+          expect: already exists
+          jobs: [{name: systemd-journald, script: "{{ playbook_dir }}/files/write-marker.sh", schedule: daily}]
+      loop_control:
+        loop_var: refuse
+        label: "{{ refuse.case }}"

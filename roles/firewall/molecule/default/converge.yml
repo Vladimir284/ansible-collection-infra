@@ -1,0 +1,128 @@
+---
+# Refusals first, without the shared vars: nothing may change.
+- name: Converge - refusals
+  hosts: all
+  become: true
+  tasks:
+    - name: Missing firewall_ssh_sources must be refused
+      block:
+        - name: Run role without firewall_ssh_sources
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.firewall
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role accepted a missing firewall_ssh_sources.
+      rescue:
+        - name: Assert the failure names firewall_ssh_sources
+          ansible.builtin.assert:
+            that: "'firewall_ssh_sources' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
+
+    - name: Invalid input must be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - case: empty firewall_ssh_sources
+          expect: firewall_ssh_sources must list
+          ssh_sources: []
+        - case: controller outside firewall_ssh_sources
+          expect: "Lockout guard: Ansible connects from 192.168.1.5"
+          ssh_sources: [10.0.0.0/8]
+          client: 192.168.1.5
+        - case: invalid address in firewall_ssh_sources
+          expect: invalid address in firewall_ssh_sources
+          ssh_sources: [10.0.0.300/8]
+          client: 10.0.0.1
+        - case: invalid port
+          expect: port must be
+          rules: [{name: bad-port, port: "80-"}]
+        - case: invalid proto
+          expect: proto must be
+          rules: [{name: bad-proto, port: 80, proto: icmp}]
+        - case: unknown key
+          expect: sorces
+          rules: [{name: typo, port: 80, sorces: [10.0.0.1]}]
+        - case: duplicate names
+          expect: must be unique
+          rules: [{name: twice, port: 80}, {name: twice, port: 81}]
+        - case: invalid source address
+          expect: nft rejected the rules
+          rules: [{name: bad-source, port: 80, sources: [10.0.0.300]}]
+        - case: short rollback timeout
+          expect: at least 20 seconds
+          timeout: 5
+      loop_control:
+        loop_var: refuse
+        label: "{{ refuse.case }}"
+
+    # Another firewall manager: a stand-in ufw.service, enabled. Created and
+    # removed again, so not part of the idempotence run.
+    - name: Another firewall must be refused
+      tags: molecule-idempotence-notest
+      block:
+        - name: Create a stand-in ufw.service
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/ufw.service
+            content: |
+              [Service]
+              Type=oneshot
+              ExecStart=/bin/true
+              [Install]
+              WantedBy=multi-user.target
+            mode: "0644"
+
+        - name: Enable the stand-in ufw.service
+          ansible.builtin.systemd_service:
+            name: ufw
+            enabled: true
+            daemon_reload: true
+
+        - name: Run role next to ufw
+          ansible.builtin.include_role:
+            name: vladisadmin.infra.firewall
+          vars:
+            firewall_ssh_sources: [10.99.0.0/24]
+
+        - name: Role did not fail
+          ansible.builtin.fail:
+            msg: Role ran next to an enabled ufw.
+      rescue:
+        - name: Assert the failure names ufw
+          ansible.builtin.assert:
+            that:
+              - "'Another firewall manager' in ansible_failed_result.msg"
+              - "'ufw' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
+      always:
+        - name: Disable the stand-in ufw.service
+          ansible.builtin.systemd_service:
+            name: ufw
+            enabled: false
+
+        - name: Remove the stand-in ufw.service
+          ansible.builtin.file:
+            path: /etc/systemd/system/ufw.service
+            state: absent
+
+        - name: Reload systemd
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+
+    - name: Nothing must be loaded after the refusals
+      ansible.builtin.command:
+        argv: [nft, list, table, inet, vladisadmin_firewall]
+      register: firewall_converge_table
+      changed_when: false
+      failed_when: firewall_converge_table.rc == 0
+      tags: molecule-idempotence-notest
+
+- name: Converge - apply
+  hosts: all
+  become: true
+  vars_files:
+    - vars/test.yml
+  tasks:
+    # The docker connection is not SSH: the lockout guard has no client address.
+    - name: Apply the firewall
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.firewall

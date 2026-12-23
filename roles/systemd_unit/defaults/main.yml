@@ -1,0 +1,5 @@
+---
+# Timer jobs for this host: each runs a script on a schedule.
+# See README.md for the keys of each item. Jobs not in this list are never
+# touched; remove a job with "state: absent".
+systemd_unit_jobs: []

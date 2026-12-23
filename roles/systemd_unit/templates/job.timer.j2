@@ -1,0 +1,12 @@
+{{ systemd_unit_marker }} - changes are overwritten.
+[Unit]
+Description=Schedule for {{ (systemd_unit_job.description | default(systemd_unit_job.name)) | replace('%', '%%') }}
+
+[Timer]
+OnCalendar={{ systemd_unit_job.schedule }}
+# Run a missed job after the host was off at the scheduled time.
+Persistent=true
+Unit={{ systemd_unit_job.name }}.service
+
+[Install]
+WantedBy=timers.target

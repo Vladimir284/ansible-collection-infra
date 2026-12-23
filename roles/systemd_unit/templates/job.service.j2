@@ -1,0 +1,15 @@
+{{ systemd_unit_marker }} - changes are overwritten.
+{% set description = (systemd_unit_job.description | default(systemd_unit_job.name)) | replace('%', '%%') %}
+[Unit]
+Description={{ description }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User={{ systemd_unit_job.user | default('root') }}
+ExecStart={{ systemd_unit_script_dir }}/{{ systemd_unit_job.name }}
+{% for key, value in (systemd_unit_job.environment | default({})) | dictsort %}
+{% set bs = systemd_unit_backslash %}
+Environment="{{ key }}={{ value | string | replace(bs, bs ~ bs) | replace('"', bs ~ '"') | replace('%', '%%') }}"
+{% endfor %}

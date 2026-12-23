@@ -1,0 +1,32 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install test tools
+      ansible.builtin.apt:
+        name: [iproute2, python3]
+        state: present
+        update_cache: true
+
+    # A network namespace with a veth pair: connections from 10.99.0.2 come in
+    # through fw-host like from another machine (not through lo).
+    - name: Create the client network namespace
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          ip netns add client
+          ip link add fw-host type veth peer name fw-client
+          ip link set fw-client netns client
+          ip addr add 10.99.0.1/24 dev fw-host
+          ip link set fw-host up
+          ip netns exec client ip addr add 10.99.0.2/24 dev fw-client
+          ip netns exec client ip link set fw-client up
+          ip netns exec client ip link set lo up
+        creates: /run/netns/client
+
+    - name: Start test listeners on 10.99.0.1
+      ansible.builtin.command:
+        argv: [systemd-run, "--unit=listen-{{ item }}", python3, -m, http.server, "{{ item }}", --bind, 10.99.0.1]
+        creates: "/run/systemd/transient/listen-{{ item }}.service"
+      loop: [22, 8080, 8081, 8082, 9005]

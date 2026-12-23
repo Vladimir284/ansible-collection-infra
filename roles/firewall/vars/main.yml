@@ -1,0 +1,23 @@
+---
+firewall_table: vladisadmin_firewall
+firewall_config: /etc/nftables.conf
+# First line after the shebang of the config this role writes.
+firewall_marker: "# Managed by vladisadmin.infra.firewall"
+firewall_rollback_unit: firewall-rollback
+firewall_name_regex: "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+firewall_port_regex: "^[0-9]{1,5}(-[0-9]{1,5})?$"
+firewall_protocols: [tcp, udp]
+# Defaults of each rule, merged under the rule by the role.
+firewall_rule_defaults:
+  proto: tcp
+  sources: []
+  destinations: []
+  action: accept
+# Firewall managers that must not run next to this role (unit names).
+firewall_other_firewalls:
+  - ufw
+  - firewalld
+  - netfilter-persistent
+  - shorewall
+  - shorewall6
+  - ferm

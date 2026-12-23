@@ -1,0 +1,275 @@
+---
+# ---------------------------------------------------------------------------
+# Validate everything first: nothing is changed unless every job is valid.
+# What a script does (its paths, logging, ...) is up to the sysadmin: the
+# role only installs it and sets up its service and timer.
+# ---------------------------------------------------------------------------
+# set_fact survives between role calls in one play: start empty each time.
+- name: Reset the job list
+  ansible.builtin.set_fact:
+    systemd_unit_all: []
+
+- name: Fill in job defaults
+  ansible.builtin.set_fact:
+    # An empty "environment:" or "packages:" (null) means none, like leaving it out.
+    systemd_unit_all: >-
+      {{ systemd_unit_all + [systemd_unit_job_defaults | combine(systemd_unit_job, {
+           'environment': systemd_unit_job.environment | default({}, true),
+           'packages': systemd_unit_job.packages | default([], true)})] }}
+  loop: "{{ systemd_unit_jobs }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Split jobs by state
+  ansible.builtin.set_fact:
+    systemd_unit_present: "{{ systemd_unit_all | selectattr('state', 'eq', 'present') | list }}"
+    systemd_unit_absent: "{{ systemd_unit_all | selectattr('state', 'eq', 'absent') | list }}"
+
+- name: Require unique job names
+  ansible.builtin.assert:
+    that: systemd_unit_jobs | map(attribute='name') | list | length == systemd_unit_jobs | map(attribute='name') | unique | list | length
+    fail_msg: "Job names must be unique: {{ systemd_unit_jobs | map(attribute='name') | list }}"
+    quiet: true
+
+- name: Validate each job
+  ansible.builtin.assert:
+    that:
+      - systemd_unit_job.name is match(systemd_unit_name_regex)
+      - systemd_unit_job.state == 'absent' or (systemd_unit_job.script | default('') | length > 0)
+      - systemd_unit_job.state == 'absent' or (systemd_unit_job.schedule | default('') | length > 0)
+      - systemd_unit_job.environment.keys() | reject('match', systemd_unit_env_name_regex) | list | length == 0
+    fail_msg: >-
+      Job '{{ systemd_unit_job.name }}' is invalid. The name may contain letters, digits, '-' and '_';
+      a present job needs 'script' and 'schedule'; environment variable names may contain
+      letters, digits and '_' and must not start with a digit.
+    quiet: true
+  loop: "{{ systemd_unit_all }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Read users
+  ansible.builtin.getent:
+    database: passwd
+  when: systemd_unit_present | length > 0
+
+- name: Require existing users
+  ansible.builtin.assert:
+    that: systemd_unit_job.user in ansible_facts.getent_passwd
+    fail_msg: "Job '{{ systemd_unit_job.name }}': user '{{ systemd_unit_job.user }}' does not exist. Create it first, e.g. with the user role."
+    quiet: true
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Check schedules
+  ansible.builtin.command:
+    argv: [systemd-analyze, calendar, "{{ systemd_unit_job.schedule }}"]
+  register: systemd_unit_calendar
+  changed_when: false
+  failed_when: false
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Require valid schedules
+  ansible.builtin.assert:
+    that: systemd_unit_check.rc == 0
+    fail_msg: >-
+      Job '{{ systemd_unit_check.systemd_unit_job.name }}': invalid schedule
+      '{{ systemd_unit_check.systemd_unit_job.schedule }}'. Use a systemd OnCalendar expression,
+      e.g. daily, hourly, '*-*-* 03:00' (see: man systemd.time).
+    quiet: true
+  loop: "{{ systemd_unit_calendar.results }}"
+  loop_control:
+    loop_var: systemd_unit_check
+    label: "{{ systemd_unit_check.systemd_unit_job.name }}"
+
+# A job must never replace or remove a unit it did not create, such as a
+# package's ssh.service.
+- name: Find existing units with the job names
+  ansible.builtin.command:
+    argv: [systemctl, show, --property=FragmentPath, --value, "{{ systemd_unit_job.name }}.service", "{{ systemd_unit_job.name }}.timer"]
+  register: systemd_unit_existing
+  changed_when: false
+  loop: "{{ systemd_unit_all }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Read existing job unit files
+  ansible.builtin.slurp:
+    src: "{{ systemd_unit_unit_dir }}/{{ item.0.name }}.{{ item.1 }}"
+  register: systemd_unit_files
+  failed_when: false
+  loop: "{{ systemd_unit_all | product(['service', 'timer']) | list }}"
+  loop_control:
+    label: "{{ item.0.name }}.{{ item.1 }}"
+
+- name: Refuse units this role did not create
+  vars:
+    systemd_unit_own: "{{ systemd_unit_unit_dir }}/{{ systemd_unit_check.systemd_unit_job.name }}"
+    systemd_unit_foreign: >-
+      {{ systemd_unit_check.stdout_lines | select
+         | reject('in', [systemd_unit_own ~ '.service', systemd_unit_own ~ '.timer']) | list }}
+  ansible.builtin.assert:
+    that: systemd_unit_foreign | length == 0
+    fail_msg: >-
+      Job '{{ systemd_unit_check.systemd_unit_job.name }}': a unit with this name already exists
+      ({{ systemd_unit_foreign | join(', ') }}). Choose another name.
+    quiet: true
+  loop: "{{ systemd_unit_existing.results }}"
+  loop_control:
+    loop_var: systemd_unit_check
+    label: "{{ systemd_unit_check.systemd_unit_job.name }}"
+
+- name: Refuse unit files this role did not write
+  ansible.builtin.assert:
+    that: (systemd_unit_check.content | b64decode).startswith(systemd_unit_marker)
+    fail_msg: >-
+      {{ systemd_unit_check.source }} exists but was not written by this role (no
+      "{{ systemd_unit_marker }}" line). Remove it or choose another job name.
+    quiet: true
+  loop: "{{ systemd_unit_files.results | selectattr('content', 'defined') | list }}"
+  loop_control:
+    loop_var: systemd_unit_check
+    label: "{{ systemd_unit_check.source }}"
+
+# ---------------------------------------------------------------------------
+# Present jobs
+# ---------------------------------------------------------------------------
+- name: Install packages needed by the jobs
+  ansible.builtin.apt:
+    name: "{{ systemd_unit_present | map(attribute='packages') | flatten | unique }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: systemd_unit_present | map(attribute='packages') | flatten | length > 0
+
+- name: Create the script directory
+  ansible.builtin.file:
+    path: "{{ systemd_unit_script_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: systemd_unit_present | length > 0
+
+- name: Install scripts
+  ansible.builtin.copy:
+    src: "{{ systemd_unit_job.script }}"
+    dest: "{{ systemd_unit_script_dir }}/{{ systemd_unit_job.name }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ systemd_unit_present | rejectattr('script', 'match', '.*[.]j2$') | list }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Install templated scripts (.j2)
+  ansible.builtin.template:
+    src: "{{ systemd_unit_job.script }}"
+    dest: "{{ systemd_unit_script_dir }}/{{ systemd_unit_job.name }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ systemd_unit_present | selectattr('script', 'match', '.*[.]j2$') | list }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Install services
+  ansible.builtin.template:
+    src: job.service.j2
+    dest: "{{ systemd_unit_unit_dir }}/{{ systemd_unit_job.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: systemd_unit_services
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Install timers
+  ansible.builtin.template:
+    src: job.timer.j2
+    dest: "{{ systemd_unit_unit_dir }}/{{ systemd_unit_job.name }}.timer"
+    owner: root
+    group: root
+    mode: "0644"
+  register: systemd_unit_timers
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Verify the units
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, "{{ systemd_unit_unit_dir }}/{{ systemd_unit_job.name }}.timer"]
+  changed_when: false
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: (systemd_unit_services.results + systemd_unit_timers.results) | selectattr('changed') | list | length > 0
+
+- name: Enable and start timers
+  ansible.builtin.systemd_service:
+    name: "{{ systemd_unit_job.name }}.timer"
+    enabled: true
+    state: started
+  loop: "{{ systemd_unit_present }}"
+  loop_control:
+    loop_var: systemd_unit_job
+    label: "{{ systemd_unit_job.name }}"
+
+# A changed schedule takes effect only after the timer is restarted.
+- name: Restart changed timers
+  ansible.builtin.systemd_service:
+    name: "{{ systemd_unit_result.systemd_unit_job.name }}.timer"
+    state: restarted
+  loop: "{{ systemd_unit_timers.results | selectattr('changed') | list }}"
+  loop_control:
+    loop_var: systemd_unit_result
+    label: "{{ systemd_unit_result.systemd_unit_job.name }}"
+
+# ---------------------------------------------------------------------------
+# Absent jobs
+# ---------------------------------------------------------------------------
+- name: Stop and disable removed jobs
+  ansible.builtin.systemd_service:
+    name: "{{ item.0.name }}.{{ item.1 }}"
+    enabled: "{{ false if item.1 == 'timer' else omit }}"
+    state: stopped
+  loop: "{{ systemd_unit_absent | selectattr('name', 'in', systemd_unit_installed) | product(['timer', 'service']) | list }}"
+  loop_control:
+    label: "{{ item.0.name }}.{{ item.1 }}"
+  vars:
+    systemd_unit_installed: >-
+      {{ systemd_unit_files.results | selectattr('content', 'defined')
+         | map(attribute='item') | map('first') | map(attribute='name') | unique }}
+
+- name: Remove job files
+  ansible.builtin.file:
+    path: >-
+      {{ (systemd_unit_script_dir ~ '/' ~ item.0.name) if item.1 == 'script'
+         else (systemd_unit_unit_dir ~ '/' ~ item.0.name ~ '.' ~ item.1) }}
+    state: absent
+  register: systemd_unit_removed
+  loop: "{{ systemd_unit_absent | product(['timer', 'service', 'script']) | list }}"
+  loop_control:
+    label: "{{ item.0.name }} {{ item.1 }}"
+
+- name: Reload systemd after removal
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: systemd_unit_removed.results | selectattr('changed') | list | length > 0

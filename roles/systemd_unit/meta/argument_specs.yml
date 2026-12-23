@@ -1,0 +1,47 @@
+---
+argument_specs:
+  main:
+    short_description: Run scripts on a schedule with systemd services and timers.
+    options:
+      systemd_unit_jobs:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Timer jobs for this host. Jobs not in the list are never touched.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the job, its script, service and timer. Letters, digits, '-' and '_'.
+          state:
+            type: str
+            default: present
+            choices: [present, absent]
+            description: C(absent) stops the job and removes its script, service and timer.
+          script:
+            type: path
+            description:
+              - Script on the controller, copied to the host. Required when present.
+              - Files ending in C(.j2) are rendered as templates.
+          schedule:
+            type: str
+            description:
+              - When to run, as a systemd OnCalendar expression, e.g. C(daily), C(hourly), C(*-*-* 03:00).
+              - Required when present.
+          description:
+            type: str
+            description: Shown in systemctl status. Defaults to the name.
+          user:
+            type: str
+            default: root
+            description: User the script runs as. Must exist.
+          environment:
+            type: dict
+            description:
+              - Environment variables for the script. Optional; leave it out (or empty) for none.
+              - The role adds no variables of its own, so scripts must not depend on any being set.
+          packages:
+            type: list
+            elements: str
+            description: Debian packages the script needs, installed before the job is set up.

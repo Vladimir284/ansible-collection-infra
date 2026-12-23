@@ -1,0 +1,24 @@
+---
+- name: "Refuse: {{ refuse.case }}"
+  block:
+    - name: "Run role with {{ refuse.case }}"
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.systemd_unit
+      vars:
+        systemd_unit_jobs: "{{ refuse.jobs }}"
+
+    - name: "Role did not fail on {{ refuse.case }}"
+      ansible.builtin.fail:
+        msg: "Role accepted {{ refuse.case }}."
+  rescue:
+    # A failed loop task reports "One or more items failed" in msg and the
+    # real message per item in results, so search both.
+    - name: "Assert the failure explains {{ refuse.case }}"
+      vars:
+        refuse_messages: >-
+          {{ ([ansible_failed_result.msg | default('')]
+              + ansible_failed_result.results | default([]) | map(attribute='msg', default='') | list)
+             | join(' | ') }}
+      ansible.builtin.assert:
+        that: refuse.expect in refuse_messages
+        fail_msg: "Unexpected failure for {{ refuse.case }}: {{ refuse_messages }}"

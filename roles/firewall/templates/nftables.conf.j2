@@ -1,0 +1,93 @@
+#jinja2: lstrip_blocks: True
+#!/usr/sbin/nft -f
+{{ firewall_marker }} - changes are overwritten.
+# Loaded at boot by nftables.service. Replaces only the table below:
+# other tables are left alone.
+{#
+  One rule line per address family: IPv4 and IPv6 addresses cannot share a set.
+  addr_key is 'sources' (input) or 'destinations' (output).
+#}
+{% macro rule(r, addr_key) %}
+{%   set dir = 'saddr' if addr_key == 'sources' else 'daddr' %}
+{%   set match = (r.proto[0] ~ ' dport') if r.proto | length == 1
+                 else ('meta l4proto { ' ~ r.proto | join(', ') ~ ' } th dport') %}
+{%   set ports = '{ ' ~ r.port | join(', ') ~ ' }' %}
+{%   if r.action == 'reject' %}
+{%     set verdict = 'reject with tcp reset' if r.proto == ['tcp'] else 'reject' %}
+{%   else %}
+{%     set verdict = r.action %}
+{%   endif %}
+{%   set v4 = r[addr_key] | reject('search', ':') | list %}
+{%   set v6 = r[addr_key] | select('search', ':') | list %}
+{%   if r[addr_key] | length == 0 %}
+        {{ match }} {{ ports }} {{ verdict }} comment "{{ r.name }}"
+{%   endif %}
+{%   if v4 | length > 0 %}
+        {{ match }} {{ ports }} ip {{ dir }} { {{ v4 | join(', ') }} } {{ verdict }} comment "{{ r.name }}"
+{%   endif %}
+{%   if v6 | length > 0 %}
+        {{ match }} {{ ports }} ip6 {{ dir }} { {{ v6 | join(', ') }} } {{ verdict }} comment "{{ r.name }}"
+{%   endif %}
+{% endmacro %}
+
+# Create the table if missing, then delete it, so the definition below
+# replaces it as a whole (atomically, in one transaction).
+table inet {{ firewall_table }}
+delete table inet {{ firewall_table }}
+
+table inet {{ firewall_table }} {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        ct state established,related accept
+        ct state invalid drop
+        iif "lo" accept
+
+        # Essential ICMP (ping rate-limited); IPv6 needs neighbour discovery.
+        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+        icmp type echo-request limit rate 10/second accept
+        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
+        icmpv6 type echo-request limit rate 10/second accept
+
+        # SSH, before any other rule: lockout protection.
+{{ rule({'name': 'ssh', 'port': [firewall_ssh_port_effective], 'proto': ['tcp'],
+         'sources': firewall_ssh_sources, 'action': 'accept'}, 'sources') -}}
+{% if firewall_input_rules | length > 0 %}
+
+        # firewall_rules
+{%   for r in firewall_input_rules %}
+{{ rule(r, 'sources') }}
+{%-  endfor %}
+{% endif %}
+{% if firewall_log_dropped %}
+
+        limit rate 10/minute burst 20 packets log prefix "firewall drop in: " level info
+{% endif %}
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy {{ firewall_output_policy }};
+{% if firewall_output_policy == 'drop' %}
+
+        ct state established,related accept
+        ct state invalid drop
+        oif "lo" accept
+        meta l4proto { icmp, ipv6-icmp } accept
+{% endif %}
+{% if firewall_output | length > 0 %}
+
+        # firewall_output_rules
+{%   for r in firewall_output %}
+{{ rule(r, 'destinations') }}
+{%-  endfor %}
+{% endif %}
+{% if firewall_output_policy == 'drop' and firewall_log_dropped %}
+
+        limit rate 10/minute burst 20 packets log prefix "firewall drop out: " level info
+{% endif %}
+    }
+}

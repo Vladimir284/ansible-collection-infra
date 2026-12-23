@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: firewall
+  namespace: vladisadmin
+  author: Vladimir284
+  description: Host firewall with nftables. Inbound rules from variables, built-in SSH access and automatic rollback against lockouts.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - firewall
+    - nftables
+    - security
+    - networking
+
+dependencies: []

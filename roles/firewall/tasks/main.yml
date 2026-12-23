@@ -1,0 +1,331 @@
+---
+# ---------------------------------------------------------------------------
+# Checks: nothing is changed unless all of them pass.
+# ---------------------------------------------------------------------------
+- name: Read services
+  ansible.builtin.service_facts:
+
+- name: Find other active firewalls
+  ansible.builtin.set_fact:
+    firewall_others_found: >-
+      {{ (firewall_units | selectattr('state', 'eq', 'running') | list
+          + firewall_units | selectattr('status', 'eq', 'enabled') | list)
+         | map(attribute='name') | map('regex_replace', '\\.service$', '') | unique | list }}
+  vars:
+    firewall_units: >-
+      {{ firewall_other_firewalls | map('regex_replace', '$', '.service')
+         | select('in', ansible_facts.services) | map('extract', ansible_facts.services) | list }}
+
+- name: Refuse to run next to another firewall
+  ansible.builtin.assert:
+    that: firewall_others_found | length == 0
+    fail_msg: >-
+      Another firewall manager is active or enabled on this host:
+      {{ firewall_others_found | join(', ') }}.
+      Two firewalls overwrite each other's rules, so nothing was changed.
+      Remove it first ('apt purge {{ firewall_others_found | join(' ') }}'), or at least disable it
+      ('systemctl disable --now {{ firewall_others_found | join(' ') }}').
+    quiet: true
+
+- name: Read legacy iptables rules
+  ansible.builtin.shell:
+    cmd: |
+      for save in iptables-legacy-save ip6tables-legacy-save; do
+        if command -v "$save" >/dev/null; then "$save"; fi
+      done
+  register: firewall_legacy
+  changed_when: false
+
+- name: Refuse to run next to legacy iptables rules
+  ansible.builtin.assert:
+    that:
+      - firewall_legacy.stdout is not search('(?m)^-A ')
+      - firewall_legacy.stdout is not search('(?m)^:\S+ (DROP|REJECT)')
+    fail_msg: >-
+      Legacy iptables rules are loaded on this host (see 'iptables-legacy-save' and
+      'ip6tables-legacy-save'); they would filter traffic next to nftables, so nothing was changed.
+      Remove them, e.g. 'iptables-legacy -F; iptables-legacy -P INPUT ACCEPT' (and the same with
+      ip6tables-legacy), and uninstall iptables-persistent if it is installed.
+    quiet: true
+
+# A pending rollback (try mode, or a run that stopped before confirming)
+# would restore its own backup over whatever this run writes.
+- name: Read the rollback timer
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ firewall_rollback_unit }}.timer"]
+  register: firewall_pending
+  changed_when: false
+  failed_when: false
+
+- name: Refuse to run while a rollback is pending
+  ansible.builtin.assert:
+    that: firewall_pending.rc != 0
+    fail_msg: >-
+      A firewall rollback is pending (from firewall_try or a run that did not confirm), so nothing
+      was changed. Wait until it has run (systemctl list-timers {{ firewall_rollback_unit }}.timer),
+      or run it now: systemctl start {{ firewall_rollback_unit }}.service
+    quiet: true
+
+# Fill in rule defaults; port and proto become lists.
+- name: Reset the rule lists
+  ansible.builtin.set_fact:
+    firewall_input_rules: []
+    firewall_output: []
+
+- name: Fill in inbound rule defaults
+  ansible.builtin.set_fact:
+    firewall_input_rules: "{{ firewall_input_rules + [firewall_rule_defaults | combine(firewall_rule, firewall_lists)] }}"
+  vars:
+    firewall_lists:
+      port: "{{ ([firewall_rule.port] if firewall_rule.port is string or firewall_rule.port is number else firewall_rule.port) | map('string') | list }}"
+      proto: "{{ [firewall_rule.proto | default('tcp')] if firewall_rule.proto | default('tcp') is string else firewall_rule.proto }}"
+  loop: "{{ firewall_rules }}"
+  loop_control:
+    loop_var: firewall_rule
+    label: "{{ firewall_rule.name }}"
+
+- name: Fill in outbound rule defaults
+  ansible.builtin.set_fact:
+    firewall_output: "{{ firewall_output + [firewall_rule_defaults | combine(firewall_rule, firewall_lists)] }}"
+  vars:
+    firewall_lists:
+      port: "{{ ([firewall_rule.port] if firewall_rule.port is string or firewall_rule.port is number else firewall_rule.port) | map('string') | list }}"
+      proto: "{{ [firewall_rule.proto | default('tcp')] if firewall_rule.proto | default('tcp') is string else firewall_rule.proto }}"
+  loop: "{{ firewall_output_rules }}"
+  loop_control:
+    loop_var: firewall_rule
+    label: "{{ firewall_rule.name }}"
+
+- name: Validate the settings
+  ansible.builtin.assert:
+    that:
+      - firewall_ssh_sources | length > 0
+      - firewall_rollback_timeout >= 20
+      - firewall_ssh_port >= 0 and firewall_ssh_port <= 65535
+    fail_msg: >-
+      firewall_ssh_sources must list at least one address or CIDR (use ["0.0.0.0/0", "::/0"] for
+      anywhere); firewall_rollback_timeout must be at least 20 seconds; firewall_ssh_port must be
+      0 (detect) or a port number.
+    quiet: true
+
+- name: Require unique rule names
+  ansible.builtin.assert:
+    that:
+      - firewall_rules | map(attribute='name') | list | length == firewall_rules | map(attribute='name') | unique | list | length
+      - firewall_output_rules | map(attribute='name') | list | length == firewall_output_rules | map(attribute='name') | unique | list | length
+    fail_msg: "Rule names must be unique within firewall_rules and within firewall_output_rules."
+    quiet: true
+
+- name: Validate each rule
+  ansible.builtin.assert:
+    that:
+      - firewall_rule.name is match(firewall_name_regex)
+      - firewall_rule.port | length > 0
+      - firewall_rule.port | reject('match', firewall_port_regex) | list | length == 0
+      - firewall_rule.proto | length > 0
+      - firewall_rule.proto | difference(firewall_protocols) | length == 0
+    fail_msg: >-
+      Rule '{{ firewall_rule.name }}' is invalid: the name may contain letters, digits, '-', '_'
+      and '.'; port must be a port, a range like "8000-8100" or a list of them (got
+      {{ firewall_rule.port }}); proto must be tcp, udp or a list of both (got {{ firewall_rule.proto }}).
+    quiet: true
+  loop: "{{ firewall_input_rules + firewall_output }}"
+  loop_control:
+    loop_var: firewall_rule
+    label: "{{ firewall_rule.name }}"
+
+# Lockout guard: the controller must stay allowed by the SSH rule.
+- name: Read the SSH connection of this play
+  ansible.builtin.command:
+    argv: [printenv, SSH_CONNECTION]
+  become: false
+  register: firewall_ssh_connection
+  changed_when: false
+  failed_when: false
+
+- name: Set the SSH client and port
+  ansible.builtin.set_fact:
+    # SSH_CONNECTION: "<client ip> <client port> <server ip> <server port>"
+    firewall_ssh_client_effective: >-
+      {{ firewall_ssh_client if firewall_ssh_client | length > 0
+         else (firewall_ssh_connection.stdout.split() | first | default('')) }}
+    firewall_ssh_port_effective: >-
+      {{ firewall_ssh_port if firewall_ssh_port > 0
+         else (firewall_ssh_connection.stdout.split()[3] | default(22)) | int }}
+
+- name: Check the controller is in firewall_ssh_sources
+  ansible.builtin.script:
+    cmd: "ip_in_networks.py {{ firewall_ssh_client_effective | quote }} {{ firewall_ssh_sources | to_json | quote }}"
+    executable: /usr/bin/python3
+  register: firewall_client_check
+  changed_when: false
+  failed_when: false
+  when: firewall_ssh_client_effective | length > 0
+
+- name: Refuse to lock out the controller
+  ansible.builtin.assert:
+    that: firewall_client_check.stdout | trim == 'yes'
+    fail_msg: >-
+      Lockout guard: {{ firewall_client_check.stdout | trim if firewall_client_check.stdout | trim not in ['yes', 'no']
+      else "Ansible connects from " ~ firewall_ssh_client_effective ~ ", which is not in firewall_ssh_sources ("
+      ~ firewall_ssh_sources | join(', ') ~ "). Add it (or its network) to firewall_ssh_sources" }}.
+      Nothing was changed.
+    quiet: true
+  when: firewall_ssh_client_effective | length > 0
+
+- name: Note that the lockout guard could not check the controller
+  ansible.builtin.debug:
+    msg: >-
+      Ansible does not connect over SSH, so the controller address could not be checked
+      against firewall_ssh_sources. SSH port {{ firewall_ssh_port_effective }} is allowed from
+      {{ firewall_ssh_sources | join(', ') }}.
+  when: firewall_ssh_client_effective | length == 0
+
+# ---------------------------------------------------------------------------
+# Write the config: nft checks it before it replaces the old one.
+# ---------------------------------------------------------------------------
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Check the rules in a temporary file first: the template module makes its
+# backup before "validate" runs, so a rejected config would leave a backup.
+- name: Check the rules with nft
+  block:
+    - name: Create a temporary file for the check
+      ansible.builtin.tempfile:
+        suffix: .nft
+      register: firewall_check_file
+      changed_when: false
+
+    - name: Render the rules into the temporary file
+      ansible.builtin.template:
+        src: nftables.conf.j2
+        dest: "{{ firewall_check_file.path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      changed_when: false
+
+    - name: Check the rules with nft -c
+      ansible.builtin.command:
+        argv: [nft, -c, -f, "{{ firewall_check_file.path }}"]
+      changed_when: false
+  rescue:
+    - name: Stop on rules nft rejects
+      ansible.builtin.fail:
+        msg: >-
+          nft rejected the rules, so nothing was changed. Check the addresses and ports in
+          firewall_ssh_sources, firewall_rules and firewall_output_rules.
+          nft said: {{ ansible_failed_result.stderr | default(ansible_failed_result.msg) }}
+  always:
+    - name: Remove the temporary file
+      ansible.builtin.file:
+        path: "{{ firewall_check_file.path }}"
+        state: absent
+      changed_when: false
+      when: firewall_check_file.path is defined
+
+- name: Write {{ firewall_config }}
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: "{{ firewall_config }}"
+    owner: root
+    group: root
+    mode: "0755"
+    backup: true
+  register: firewall_written
+
+- name: Check the firewall table is loaded
+  ansible.builtin.command:
+    argv: [nft, list, table, inet, "{{ firewall_table }}"]
+  register: firewall_loaded
+  changed_when: false
+  failed_when: false
+
+# ---------------------------------------------------------------------------
+# Apply with automatic rollback: the previous rules come back after
+# firewall_rollback_timeout seconds unless a fresh SSH connection works.
+# ---------------------------------------------------------------------------
+- name: Apply the firewall
+  when: firewall_written.changed or firewall_loaded.rc != 0
+  vars:
+    firewall_rollback_cmd: >-
+      {{ ('mv ' ~ (firewall_written.backup_file | quote) ~ ' ' ~ firewall_config ~ ' && nft -f ' ~ firewall_config)
+         if firewall_written.backup_file is defined
+         else ('nft delete table inet ' ~ firewall_table) }}
+  block:
+    - name: Schedule the rollback
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - "--unit={{ firewall_rollback_unit }}"
+          - "--description=Roll back the firewall (vladisadmin.infra.firewall)"
+          - "--on-active={{ firewall_rollback_timeout }}s"
+          # Timers may fire up to a minute late by default (AccuracySec=1min).
+          - --timer-property=AccuracySec=1s
+          # Unload the units after the run, even a failed one, so the name is free again.
+          - --collect
+          - /bin/sh
+          - -c
+          - "{{ firewall_rollback_cmd }}"
+      changed_when: true
+
+    - name: Load the new rules
+      ansible.builtin.command:
+        argv: [nft, -f, "{{ firewall_config }}"]
+      changed_when: true
+
+    - name: Confirm a fresh SSH connection works
+      when: not firewall_try
+      block:
+        # Close the existing connection: an open session survives any rules
+        # (established), only a new one proves SSH still works.
+        - name: Close the current connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Open a fresh connection with the new rules
+          ansible.builtin.wait_for_connection:
+            delay: 0
+            sleep: 1
+            timeout: "{{ (firewall_rollback_timeout * 2) // 3 }}"
+
+        - name: Check the rollback has not run yet
+          ansible.builtin.command:
+            argv: [systemctl, is-active, "{{ firewall_rollback_unit }}.timer"]
+          changed_when: false
+
+        - name: Cancel the rollback
+          ansible.builtin.systemd_service:
+            name: "{{ firewall_rollback_unit }}.timer"
+            state: stopped
+
+        - name: Remove the backup of the previous config
+          ansible.builtin.file:
+            path: "{{ firewall_written.backup_file }}"
+            state: absent
+          when: firewall_written.backup_file is defined
+      rescue:
+        - name: Stop after the failed confirmation
+          ansible.builtin.fail:
+            msg: >-
+              Could not confirm the new firewall rules
+              ({{ ansible_failed_result.msg | default('no fresh connection') }}).
+              The previous rules come back automatically within {{ firewall_rollback_timeout }} seconds
+              of the change. If not, use the console: systemctl start {{ firewall_rollback_unit }}.service
+
+    - name: Note the try mode
+      ansible.builtin.debug:
+        msg: >-
+          Trying the new rules: the previous ones come back in {{ firewall_rollback_timeout }} seconds.
+          Check with 'systemctl list-timers {{ firewall_rollback_unit }}.timer'.
+      when: firewall_try
+
+- name: Load the firewall at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+  when: not firewall_try

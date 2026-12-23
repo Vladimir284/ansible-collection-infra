@@ -1,0 +1,93 @@
+---
+argument_specs:
+  main:
+    short_description: Host firewall with nftables, with built-in SSH access and automatic rollback.
+    options:
+      firewall_ssh_sources:
+        type: list
+        elements: str
+        required: true
+        description:
+          - Addresses or CIDRs (IPv4 and IPv6) allowed to connect to SSH. Must include the Ansible controller.
+          - Use C(["0.0.0.0/0", "::/0"]) to allow SSH from anywhere.
+      firewall_rules:
+        type: list
+        elements: dict
+        default: []
+        description: Inbound rules, checked in order; the first match decides. Everything else is dropped.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the rule, shown as a comment in the ruleset. Letters, digits, '-', '_' and '.'.
+          port:
+            type: raw
+            required: true
+            description: Port, range (C("8000-8100")) or a list of them.
+          proto:
+            type: raw
+            default: tcp
+            description: C(tcp), C(udp) or a list of both.
+          sources:
+            type: list
+            elements: str
+            default: []
+            description: Addresses or CIDRs the rule applies to. Empty = anywhere.
+          action:
+            type: str
+            default: accept
+            choices: [accept, drop, reject]
+            description: What to do with matching packets.
+      firewall_output_policy:
+        type: str
+        default: accept
+        choices: [accept, drop]
+        description: C(accept) allows all outbound traffic; C(drop) allows only firewall_output_rules.
+      firewall_output_rules:
+        type: list
+        elements: dict
+        default: []
+        description: Outbound rules, checked in order; the first match decides.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the rule. Letters, digits, '-', '_' and '.'.
+          port:
+            type: raw
+            required: true
+            description: Destination port, range or a list of them.
+          proto:
+            type: raw
+            default: tcp
+            description: C(tcp), C(udp) or a list of both.
+          destinations:
+            type: list
+            elements: str
+            default: []
+            description: Addresses or CIDRs the rule applies to. Empty = anywhere.
+          action:
+            type: str
+            default: accept
+            choices: [accept, drop, reject]
+            description: What to do with matching packets.
+      firewall_log_dropped:
+        type: bool
+        default: true
+        description: Log dropped packets (rate-limited) to the kernel log.
+      firewall_rollback_timeout:
+        type: int
+        default: 60
+        description: Seconds after which a change is rolled back unless a fresh SSH connection succeeds. At least 20.
+      firewall_try:
+        type: bool
+        default: false
+        description: Apply the rules for firewall_rollback_timeout seconds only, then restore the previous ones.
+      firewall_ssh_port:
+        type: int
+        default: 0
+        description: SSH port to allow. 0 = the port of the current Ansible SSH connection (22 without SSH).
+      firewall_ssh_client:
+        type: str
+        default: ""
+        description: Address the lockout check expects in firewall_ssh_sources. Empty = the address of the current SSH connection.
