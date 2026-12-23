@@ -84,16 +84,38 @@
             that: "'rollback is pending' in ansible_failed_result.msg"
             fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
 
-    - name: Wait for the rollback
-      ansible.builtin.pause:
-        seconds: 22
+    - name: Wait for the rollback timer to run
+      ansible.builtin.command:
+        argv: [systemctl, is-active, firewall-rollback.timer]
+      register: firewall_verify_timer_after
+      changed_when: false
+      failed_when: false
+      until: firewall_verify_timer_after.rc != 0
+      retries: 30
+      delay: 1
+
+    - name: Read the rollback log
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, firewall-rollback.service]
+      register: firewall_verify_journal
+      changed_when: false
+      failed_when: false
 
     - name: Probe 8081 after the rollback
       ansible.builtin.command:
         cmd: "{{ firewall_probe | replace('PORT', '8081') }}"
       register: firewall_verify_after
       changed_when: false
-      failed_when: firewall_verify_after.rc != 124
+      failed_when: false
+
+    - name: Assert the rollback closed 8081
+      ansible.builtin.assert:
+        that:
+          - firewall_verify_timer_after.rc != 0
+          - firewall_verify_after.rc == 124
+        fail_msg: >-
+          Rollback did not close 8081 (timer active: {{ firewall_verify_timer_after.rc == 0 }},
+          probe rc: {{ firewall_verify_after.rc }}). Log: {{ firewall_verify_journal.stdout }}
 
     - name: Read the config after the rollback
       ansible.builtin.slurp:

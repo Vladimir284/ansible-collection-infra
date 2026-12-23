@@ -265,6 +265,8 @@
           - "--unit={{ firewall_rollback_unit }}"
           - "--description=Roll back the firewall (vladisadmin.infra.firewall)"
           - "--on-active={{ firewall_rollback_timeout }}s"
+          # Timers may fire up to a minute late by default (AccuracySec=1min).
+          - --timer-property=AccuracySec=1s
           # Unload the units after the run, even a failed one, so the name is free again.
           - --collect
           - /bin/sh
