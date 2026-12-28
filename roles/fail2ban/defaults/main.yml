@@ -1,0 +1,16 @@
+---
+# Addresses that are never banned, besides the host itself. Empty: everyone can
+# be banned, also the Ansible controller.
+fail2ban_ignoreip: []
+
+# A ban follows fail2ban_maxretry failures within fail2ban_findtime.
+fail2ban_maxretry: 5
+fail2ban_findtime: 10m
+fail2ban_bantime: 1h
+# Every further ban of the same address lasts twice as long, up to the maximum.
+fail2ban_bantime_increment: true
+fail2ban_bantime_max: 1w
+
+# Changes per jail; what you leave out keeps its default. On by default: sshd
+# and recidive. See README.md for the jails and their keys.
+fail2ban_jails: {}

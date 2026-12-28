@@ -1,0 +1,141 @@
+---
+# ---------------------------------------------------------------------------
+# Validate everything first: a typo must not silently leave a jail off.
+# ---------------------------------------------------------------------------
+- name: Require valid general settings
+  ansible.builtin.assert:
+    that:
+      - fail2ban_maxretry | int > 0
+      - "[fail2ban_findtime, fail2ban_bantime, fail2ban_bantime_max] | map('string') | reject('match', fail2ban_time_regex) | list | length == 0"
+      - fail2ban_ignoreip | reject('match', fail2ban_address_regex) | list | length == 0
+    fail_msg: >-
+      Invalid setting: fail2ban_maxretry must be at least 1, times are a number with an optional s, m, h, d or w
+      (e.g. 10m), and fail2ban_ignoreip lists IP addresses or CIDRs.
+    quiet: true
+
+- name: Require known jails
+  ansible.builtin.assert:
+    that: fail2ban_jails.keys() | difference(fail2ban_jail_defaults.keys()) | list | length == 0
+    fail_msg: >-
+      Unknown jail in fail2ban_jails: {{ fail2ban_jails.keys() | difference(fail2ban_jail_defaults.keys()) | join(', ') }}.
+      Known jails: {{ fail2ban_jail_defaults.keys() | join(', ') }}.
+    quiet: true
+
+- name: Validate each jail
+  vars:
+    fail2ban_keys: "{{ ['enabled', 'maxretry', 'findtime', 'bantime'] + ([] if fail2ban_jail.key in fail2ban_journal_jails else ['logpath']) }}"
+  ansible.builtin.assert:
+    that:
+      - fail2ban_jail.value is mapping
+      - fail2ban_jail.value.keys() | difference(fail2ban_keys) | list | length == 0
+      - fail2ban_jail.value.enabled | default(true) is boolean
+      - fail2ban_jail.value.maxretry | default(1) | string is match('^[1-9][0-9]*$')
+      - fail2ban_jail.value.findtime | default('1m') | string is match(fail2ban_time_regex)
+      - fail2ban_jail.value.bantime | default('1m') | string is match(fail2ban_time_regex)
+      - fail2ban_jail.value.logpath | default(['/']) is not string
+      - fail2ban_jail.value.logpath | default(['/']) | length > 0
+      - fail2ban_jail.value.logpath | default(['/']) | reject('match', '^/') | list | length == 0
+    fail_msg: >-
+      Jail '{{ fail2ban_jail.key }}' is invalid. Allowed keys: {{ fail2ban_keys | join(', ') }}. enabled is true or false,
+      maxretry a number, findtime and bantime a time (e.g. 10m), logpath a list of absolute paths.
+    quiet: true
+  loop: "{{ fail2ban_jails | dict2items }}"
+  loop_control:
+    loop_var: fail2ban_jail
+    label: "{{ fail2ban_jail.key }}"
+
+# fail2ban refuses to start when a jail has no log file.
+- name: Find the log files of the jails
+  ansible.builtin.find:
+    paths: "{{ item.1 | dirname }}"
+    patterns: "{{ item.1 | basename }}"
+  register: fail2ban_logs
+  loop: "{{ fail2ban_enabled_jails | rejectattr('key', 'in', fail2ban_journal_jails) | subelements('value.logpath') }}"
+  loop_control:
+    label: "{{ item.0.key }}: {{ item.1 }}"
+
+- name: Require the log files
+  ansible.builtin.assert:
+    that: fail2ban_log.matched > 0
+    fail_msg: >-
+      Jail '{{ fail2ban_log.item.0.key }}': no log file matches {{ fail2ban_log.item.1 }}. Set up nginx first, or set logpath.
+    quiet: true
+  loop: "{{ fail2ban_logs.results }}"
+  loop_control:
+    loop_var: fail2ban_log
+    label: "{{ fail2ban_log.item.0.key }}: {{ fail2ban_log.item.1 }}"
+
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: "{{ fail2ban_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# ---------------------------------------------------------------------------
+# Only the jails of this role: other files could add jails or change these.
+# ---------------------------------------------------------------------------
+- name: Find other jail files
+  ansible.builtin.find:
+    paths: ["{{ fail2ban_dir }}/jail.d", "{{ fail2ban_dir }}/fail2ban.d"]
+    file_type: any
+    hidden: true
+  register: fail2ban_other_jails
+
+- name: Find local changes to filters and actions
+  ansible.builtin.find:
+    paths: ["{{ fail2ban_dir }}/filter.d", "{{ fail2ban_dir }}/action.d"]
+    patterns: "*.local"
+    file_type: any
+  register: fail2ban_overrides
+
+- name: Remove configuration that is not from this role
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  register: fail2ban_removed
+  loop: "{{ (fail2ban_other_jails.files + fail2ban_overrides.files) | map(attribute='path') | list }}"
+
+- name: Configure fail2ban
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ fail2ban_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: fail2ban_config
+  loop: [fail2ban.local, jail.local]
+
+- name: Test the configuration
+  ansible.builtin.command:
+    argv: [fail2ban-client, -t]
+  changed_when: false
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+  register: fail2ban_started
+
+# Bans are kept in fail2ban's database and restored after the restart.
+- name: Restart fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: restarted
+  when:
+    - fail2ban_config is changed or fail2ban_removed is changed
+    - fail2ban_started is not changed
+
+- name: Wait until exactly the enabled jails run
+  vars:
+    fail2ban_running: "{{ fail2ban_status.stdout | default('') | regex_search('Jail list:(.*)', '\\1') | default([''], true) | first }}"
+  ansible.builtin.command:
+    argv: [fail2ban-client, status]
+  register: fail2ban_status
+  changed_when: false
+  until: >-
+    fail2ban_status.rc == 0
+    and fail2ban_running.split(',') | map('trim') | select | sort == fail2ban_enabled_jails | map(attribute='key') | sort
+  retries: 15
+  delay: 1

@@ -1,0 +1,31 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Configure fail2ban
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.fail2ban
+      vars:
+        fail2ban_ignoreip: [10.99.0.3]
+        fail2ban_maxretry: 3
+        fail2ban_jails:
+          nginx-http-auth:
+            enabled: true
+            bantime: 30m
+          nginx-botsearch:
+            enabled: true
+            maxretry: 2
+
+    - name: Invalid input must be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - {case: unknown jail, expect: "Unknown jail in fail2ban_jails: nginx-auth", jails: {nginx-auth: {enabled: true}}}
+        - {case: unknown key, expect: "Jail 'sshd' is invalid", jails: {sshd: {maxretries: 3}}}
+        - {case: logpath of a journal jail, expect: "Jail 'sshd' is invalid", jails: {sshd: {logpath: [/var/log/auth.log]}}}
+        - {case: invalid time, expect: "Jail 'sshd' is invalid", jails: {sshd: {bantime: 1 hour}}}
+        - {case: invalid address, expect: Invalid setting, ignoreip: [my-laptop]}
+        - {case: missing log file, expect: no log file matches, jails: {nginx-botsearch: {enabled: true, logpath: [/var/log/nowhere/a.log]}}}
+      loop_control:
+        loop_var: refuse
+        label: "{{ refuse.case }}"

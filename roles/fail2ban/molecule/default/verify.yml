@@ -1,0 +1,101 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    # Connect from one address of the client namespace; rc 28 = timed out (banned).
+    probe: "ip netns exec client curl -s -o /dev/null --connect-timeout 2 --max-time 5 --interface"
+    web: http://10.99.0.1
+  tasks:
+    - name: Fail to log in over SSH, from a normal and from an ignored address
+      ansible.builtin.command:
+        cmd: >-
+          ip netns exec client ssh -b {{ item.0 }} -o BatchMode=yes -o ConnectTimeout=2
+          -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null nobody-here@10.99.0.1
+      changed_when: false
+      failed_when: false
+      loop: "{{ ['10.99.0.2', '10.99.0.3'] | product([1, 2, 3]) | list }}"
+
+    - name: Request bot targets, wrong passwords and harmless pages
+      ansible.builtin.command:
+        cmd: "{{ probe }} {{ item }}"
+      changed_when: false
+      failed_when: false
+      loop:
+        - "10.99.0.4 {{ web }}/wp-login.php"
+        - "10.99.0.4 {{ web }}/phpmyadmin/"
+        - "10.99.0.5 -u tester:wrong {{ web }}/private/"
+        - "10.99.0.5 -u tester:wrong {{ web }}/private/"
+        - "10.99.0.5 -u tester:wrong {{ web }}/private/"
+        - "10.99.0.6 {{ web }}/missing.png"
+        - "10.99.0.6 {{ web }}/other.png"
+        - "10.99.0.6 {{ web }}/missing.css"
+        - "10.99.0.6 {{ web }}/invalid"
+        - "10.99.0.6 {{ web }}/private/"
+        - "10.99.0.6 {{ web }}/private/"
+        - "10.99.0.6 {{ web }}/private/"
+
+    - name: Wait for the bans
+      ansible.builtin.command:
+        argv: [fail2ban-client, banned]
+      register: fail2ban_verify_banned
+      changed_when: false
+      until: "['10.99.0.2', '10.99.0.4', '10.99.0.5'] | reject('in', fail2ban_verify_banned.stdout) | list | length == 0"
+      retries: 20
+      delay: 1
+
+    - name: Probe ssh and http from every address
+      ansible.builtin.command:
+        cmd: "{{ probe }} 10.99.0.{{ item.0 }} {{ web }}:{{ item.1 }}/"
+      register: fail2ban_verify_probe
+      changed_when: false
+      failed_when: (fail2ban_verify_probe.rc == 28) != (item.0 in [2, 4, 5])
+      loop: "{{ [2, 3, 4, 5, 6] | product([22, 80]) | list }}"
+
+    - name: Restart fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: restarted
+      changed_when: false
+
+    - name: Require the bans after the restart
+      ansible.builtin.command:
+        argv: [fail2ban-client, banned]
+      register: fail2ban_verify_restarted
+      changed_when: false
+      until: fail2ban_verify_restarted.rc == 0 and '10.99.0.4' in fail2ban_verify_restarted.stdout
+      retries: 20
+      delay: 1
+
+    - name: Unban one address
+      ansible.builtin.command:
+        argv: [fail2ban-client, unban, 10.99.0.4]
+      changed_when: false
+
+    - name: Probe the unbanned address
+      ansible.builtin.command:
+        cmd: "{{ probe }} 10.99.0.4 {{ web }}/"
+      changed_when: false
+
+    # Three bans of one address, read back from the journal.
+    - name: Ban one address again and again
+      ansible.builtin.command:
+        argv: [fail2ban-client, set, sshd, "{{ item }}", 203.0.113.50]
+      changed_when: false
+      loop: [banip, unbanip, banip, unbanip, banip, unbanip]
+
+    - name: Wait for the long ban of the repeat offender
+      ansible.builtin.command:
+        argv: [fail2ban-client, get, recidive, banip]
+      register: fail2ban_verify_recidive
+      changed_when: false
+      until: "'203.0.113.50' in fail2ban_verify_recidive.stdout"
+      retries: 20
+      delay: 1
+
+    - name: Find foreign jail files
+      ansible.builtin.find:
+        paths: /etc/fail2ban/jail.d
+      register: fail2ban_verify_foreign
+      failed_when: fail2ban_verify_foreign.matched > 0

@@ -1,0 +1,48 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install test tools
+      ansible.builtin.apt:
+        name: [iproute2, curl, openssh-server, openssh-client]
+        state: present
+        update_cache: true
+
+    - name: Set up nginx
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.nginx
+      vars:
+        nginx_config_dir: "{{ playbook_dir }}/files/nginx"
+
+    # A network namespace with a veth pair: each address connects through
+    # f2b-host like another machine (not through lo).
+    - name: Create the client network namespace
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          ip netns add client
+          ip link add f2b-host type veth peer name f2b-client
+          ip link set f2b-client netns client
+          ip addr add 10.99.0.1/24 dev f2b-host
+          ip link set f2b-host up
+          for i in 2 3 4 5 6; do ip netns exec client ip addr add 10.99.0.$i/24 dev f2b-client; done
+          ip netns exec client ip link set f2b-client up
+          ip netns exec client ip link set lo up
+        creates: /run/netns/client
+
+    - name: Create the jail directory before the package
+      ansible.builtin.file:
+        path: /etc/fail2ban/jail.d
+        state: directory
+        mode: "0755"
+
+    # Removed again by the role.
+    - name: Add a foreign jail
+      ansible.builtin.copy:
+        content: |
+          [nginx-bad-request]
+          enabled = true
+          maxretry = 1
+        dest: /etc/fail2ban/jail.d/foreign.local
+        mode: "0644"

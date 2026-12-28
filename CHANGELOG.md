@@ -9,6 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `nginx` role: nginx with your own configuration files, certificates from files, self-signed or Let's Encrypt (http or Cloudflare DNS challenge), and automatic restore of a broken configuration.
+- `fail2ban` role: ban addresses with failed SSH logins, optionally also unwanted nginx requests, on all ports with nftables.
 
 ## [0.5.0] - 2026-12-22
 
