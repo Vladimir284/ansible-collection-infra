@@ -17,6 +17,7 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 | [ssh_harden](roles/ssh_harden/README.md) | Strict sshd hardening: key-only login for users allowed by the user role, no root, no passwords, no forwarding. |
 | [systemd_unit](roles/systemd_unit/README.md) | Run scripts on a schedule with systemd services and timers (a list of jobs per host). |
 | [firewall](roles/firewall/README.md) | Host firewall with nftables: inbound rules from variables, built-in SSH access, lockout checks and automatic rollback. |
+| [nginx](roles/nginx/README.md) | nginx with your own configuration files, TLS from files, self-signed or Let's Encrypt (http or Cloudflare DNS), and restore of broken configurations. |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 

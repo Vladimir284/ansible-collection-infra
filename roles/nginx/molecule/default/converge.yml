@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Configure nginx
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.nginx

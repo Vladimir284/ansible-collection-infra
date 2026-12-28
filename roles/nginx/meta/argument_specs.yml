@@ -1,0 +1,88 @@
+---
+argument_specs:
+  main:
+    short_description: nginx with your own configuration and TLS certificates.
+    options:
+      nginx_config_dir:
+        type: str
+        required: true
+        description:
+          - Absolute path of a directory on the controller, copied over C(/etc/nginx).
+          - Files in C(conf.d), C(sites-enabled) and C(snippets) on the host that are not in it are removed.
+      nginx_tls:
+        type: str
+        default: none
+        choices: [none, files, certbot]
+        description: Where certificates come from.
+      nginx_tls_certs:
+        type: list
+        elements: dict
+        default: []
+        description: Certificates for C(nginx_tls=files), installed in C(/etc/nginx/ssl).
+        options:
+          name:
+            type: str
+            required: true
+            description: File name of the certificate and key. Letters, digits, '-', '_' and '.'.
+          cert:
+            type: path
+            description:
+              - Certificate (with its chain) on the controller.
+              - Without it the host creates a self-signed certificate.
+          key:
+            type: path
+            description:
+              - Private key on the controller, encrypted with Ansible Vault.
+              - Without it the key created on the host is used.
+          domains:
+            type: list
+            elements: str
+            description: Names and IP addresses in a self-signed certificate. Defaults to the inventory hostname.
+      nginx_tls_selfsigned_days:
+        type: int
+        default: 825
+        description: Lifetime of self-signed certificates in days. More than 30.
+      nginx_certbot_email:
+        type: str
+        default: ""
+        description: Email address of the Let's Encrypt account. Required for C(nginx_tls=certbot).
+      nginx_certbot_certs:
+        type: list
+        elements: dict
+        default: []
+        description: Certificates for C(nginx_tls=certbot).
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the directory in C(/etc/letsencrypt/live).
+          domains:
+            type: list
+            elements: str
+            required: true
+            description: Domains in the certificate. Wildcards need the C(cloudflare) challenge.
+      nginx_certbot_challenge:
+        type: str
+        default: http
+        choices: [http, cloudflare]
+        description: How control of the domains is proven.
+      nginx_certbot_cloudflare_token:
+        type: str
+        default: ""
+        no_log: true
+        description: Cloudflare API token with Zone:DNS:Edit. Required for the C(cloudflare) challenge.
+      nginx_certbot_cloudflare_wait:
+        type: int
+        default: 30
+        description: Seconds to wait for the DNS record to become visible.
+      nginx_certbot_staging:
+        type: bool
+        default: false
+        description: Use Let's Encrypt staging (untrusted test certificates).
+      nginx_certbot_server:
+        type: str
+        description: ACME directory URL. Defaults to Let's Encrypt, production or staging.
+      nginx_log_retention_days:
+        type: int
+        default: 14
+        description: Days the logs in C(/var/log/nginx) are kept.

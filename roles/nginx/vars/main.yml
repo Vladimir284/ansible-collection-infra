@@ -1,0 +1,27 @@
+---
+nginx_dir: /etc/nginx
+nginx_ssl_dir: "{{ nginx_dir }}/ssl"
+nginx_logrotate_file: /etc/logrotate.d/nginx
+nginx_letsencrypt_dir: /etc/letsencrypt
+nginx_webroot: /var/www/letsencrypt
+# Backup of the last working configuration and state of the role. Root only.
+nginx_state_dir: /var/lib/vladisadmin-nginx
+nginx_cloudflare_credentials: "{{ nginx_letsencrypt_dir }}/cloudflare.ini"
+
+nginx_packages:
+  - nginx
+  - openssl
+  - logrotate
+nginx_certbot_packages: "{{ ['certbot'] + (['python3-certbot-dns-cloudflare'] if nginx_certbot_challenge == 'cloudflare' else []) }}"
+
+# Only what nginx_config_dir contains stays in these directories.
+nginx_purged_dirs: [conf.d, sites-enabled, snippets]
+nginx_logging_conf: conf.d/00-logging.conf
+nginx_acme_conf: conf.d/01-acme.conf
+# Files in nginx_config_dir that would collide with files of the role.
+nginx_reserved_regex: '^(ssl/.*|conf\.d/00-logging\.conf|conf\.d/01-acme\.conf)$'
+nginx_acme_http: "{{ nginx_tls == 'certbot' and nginx_certbot_challenge == 'http' }}"
+
+nginx_cert_name_regex: '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+nginx_domain_regex: '^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+nginx_ip_regex: '^([0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$'

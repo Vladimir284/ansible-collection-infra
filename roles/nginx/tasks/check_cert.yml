@@ -1,0 +1,64 @@
+---
+- name: "Read the public key of the certificate: {{ nginx_cert.name }}"
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -pubkey]
+    stdin: "{{ lookup('ansible.builtin.file', nginx_cert.cert) }}"
+  register: nginx_cert_public
+  changed_when: false
+  failed_when: false
+
+- name: "Read the public key of the uploaded private key: {{ nginx_cert.name }}"
+  ansible.builtin.command:
+    argv: [openssl, pkey, -pubout, -passin, "pass:"]
+    stdin: "{{ lookup('ansible.builtin.file', nginx_cert.key) }}"
+  register: nginx_key_uploaded
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: nginx_cert.key is defined
+
+- name: "Read the public key of the private key on the host: {{ nginx_cert.name }}"
+  ansible.builtin.command:
+    argv: [openssl, pkey, -in, "{{ nginx_ssl_dir }}/{{ nginx_cert.name }}.key", -pubout, -passin, "pass:"]
+  register: nginx_key_on_host
+  changed_when: false
+  failed_when: false
+  when: nginx_cert.key is not defined
+
+- name: "Require a certificate that fits its key: {{ nginx_cert.name }}"
+  vars:
+    nginx_key_public: "{{ nginx_key_uploaded if nginx_cert.key is defined else nginx_key_on_host }}"
+  ansible.builtin.assert:
+    that:
+      - nginx_cert_public.rc == 0
+      - nginx_key_public.rc == 0
+      - nginx_cert_public.stdout == nginx_key_public.stdout
+    fail_msg: >-
+      Certificate '{{ nginx_cert.name }}':
+      {{ 'the certificate is not a readable PEM file.' if nginx_cert_public.rc != 0
+         else 'the private key is not a readable PEM file without a passphrase.' if nginx_key_public.rc != 0 and nginx_cert.key is defined
+         else 'the host has no private key yet. Run the role without cert first (see README), or set key.' if nginx_key_public.rc != 0
+         else 'the certificate does not belong to the private key (the host certificate must come first in the file).' }}
+    quiet: true
+
+- name: "Check the expiry: {{ nginx_cert.name }}"
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -checkend, "{{ nginx_seconds }}"]
+    stdin: "{{ lookup('ansible.builtin.file', nginx_cert.cert) }}"
+  register: nginx_cert_expiry
+  changed_when: false
+  failed_when: false
+  loop: [0, 2592000]
+  loop_control:
+    loop_var: nginx_seconds
+
+- name: "Refuse an expired certificate: {{ nginx_cert.name }}"
+  ansible.builtin.assert:
+    that: nginx_cert_expiry.results[0].rc == 0
+    fail_msg: "Certificate '{{ nginx_cert.name }}' has expired."
+    quiet: true
+
+- name: "Warn about a certificate that expires soon: {{ nginx_cert.name }}"
+  ansible.builtin.debug:
+    msg: "WARNING: certificate '{{ nginx_cert.name }}' expires in less than 30 days. Replace {{ nginx_cert.cert }}."
+  when: nginx_cert_expiry.results[1].rc != 0

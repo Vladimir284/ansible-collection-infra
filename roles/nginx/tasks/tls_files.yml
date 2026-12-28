@@ -1,0 +1,54 @@
+---
+- name: Create the certificate directory
+  ansible.builtin.file:
+    path: "{{ nginx_ssl_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install uploaded private keys
+  ansible.builtin.copy:
+    src: "{{ nginx_cert.key }}"
+    dest: "{{ nginx_ssl_dir }}/{{ nginx_cert.name }}.key"
+    owner: root
+    group: root
+    mode: "0600"
+  register: nginx_keys_installed
+  no_log: true
+  loop: "{{ nginx_tls_certs | selectattr('key', 'defined') | list }}"
+  loop_control:
+    loop_var: nginx_cert
+
+- name: Install uploaded certificates
+  ansible.builtin.copy:
+    src: "{{ nginx_cert.cert }}"
+    dest: "{{ nginx_ssl_dir }}/{{ nginx_cert.name }}.crt"
+    owner: root
+    group: root
+    mode: "0644"
+  register: nginx_certs_installed
+  loop: "{{ nginx_tls_certs | selectattr('cert', 'defined') | list }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Create self-signed certificates
+  vars:
+    nginx_domains: "{{ nginx_cert.domains | default([inventory_hostname], true) }}"
+    nginx_ips: "{{ nginx_domains | select('match', nginx_ip_regex) | list }}"
+    nginx_san: >-
+      {{ (nginx_domains | difference(nginx_ips) | map('regex_replace', '^', 'DNS:') | list
+          + nginx_ips | map('regex_replace', '^', 'IP:') | list) | join(',') }}
+  ansible.builtin.script:
+    cmd: "self_signed.sh {{ [nginx_ssl_dir, nginx_cert.name, nginx_tls_selfsigned_days, nginx_san] | map('string') | map('quote') | join(' ') }}"
+  register: nginx_self_signed
+  changed_when: "'changed' in nginx_self_signed.stdout_lines"
+  loop: "{{ nginx_tls_certs | rejectattr('cert', 'defined') | list }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Note changed certificates
+  ansible.builtin.set_fact:
+    nginx_tls_files_changed: "{{ nginx_keys_installed is changed or nginx_certs_installed is changed or nginx_self_signed is changed }}"

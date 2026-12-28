@@ -1,0 +1,20 @@
+---
+galaxy_info:
+  role_name: nginx
+  namespace: vladisadmin
+  author: Vladimir284
+  description: nginx with your own configuration, TLS from files, self-signed or Let's Encrypt, and automatic restore of a broken configuration.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - nginx
+    - web
+    - proxy
+    - tls
+    - certbot
+
+dependencies: []

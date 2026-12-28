@@ -1,0 +1,76 @@
+---
+# The CI workflow already exposes this collection and installs requirements.yml,
+# so skip Molecule's own build-and-install of the collection.
+prerun: false
+driver:
+  name: docker
+platforms:
+  - name: nginx-none
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+  - name: nginx-files
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+  - name: nginx-http
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+  - name: nginx-cloudflare
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        test_files: "${MOLECULE_PROJECT_DIRECTORY}/molecule/default/files"
+        test_certs: "${MOLECULE_EPHEMERAL_DIRECTORY}/certs"
+        nginx_config_dir: "{{ test_files }}/nginx/{{ inventory_hostname | regex_replace('^nginx-', '') }}"
+        # Only read by the certbot hosts: Pebble, a test ACME server on the host itself.
+        nginx_certbot_email: admin@example.com
+        nginx_certbot_server: https://localhost:14000/dir
+    host_vars:
+      nginx-none:
+        nginx_log_retention_days: 30
+      nginx-files:
+        nginx_tls: files
+        nginx_tls_certs:
+          - name: own
+            domains: [own.lan, 192.168.1.5]
+          - name: uploaded
+            cert: "{{ test_certs }}/uploaded.crt"
+            key: "{{ test_certs }}/uploaded.key"
+      nginx-http:
+        nginx_tls: certbot
+        nginx_certbot_certs:
+          - name: app
+            domains: [app.example.com, www.example.com]
+      nginx-cloudflare:
+        nginx_tls: certbot
+        nginx_certbot_challenge: cloudflare
+        nginx_certbot_cloudflare_token: test-token
+        nginx_certbot_cloudflare_wait: 1
+        nginx_certbot_certs:
+          - name: app
+            domains: [app.example.com, "*.example.com"]
+verifier:
+  name: ansible

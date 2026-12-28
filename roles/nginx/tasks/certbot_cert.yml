@@ -1,0 +1,56 @@
+---
+# Certbot runs only when the certificate is missing or its settings changed.
+# Renewals are left to certbot.timer.
+- name: "Look for the certificate: {{ nginx_cert.name }}"
+  ansible.builtin.stat:
+    path: "{{ nginx_letsencrypt_dir }}/live/{{ nginx_cert.name }}/fullchain.pem"
+  register: nginx_live
+
+- name: "Read the settings it was requested with: {{ nginx_cert.name }}"
+  ansible.builtin.slurp:
+    src: "{{ nginx_state_dir }}/certbot-{{ nginx_cert.name }}.json"
+  register: nginx_requested
+  failed_when: false
+
+- name: "Request the certificate: {{ nginx_cert.name }}"
+  vars:
+    nginx_settings:
+      domains: "{{ nginx_cert.domains | sort }}"
+      challenge: "{{ nginx_certbot_challenge }}"
+      server: "{{ nginx_certbot_server }}"
+    nginx_challenge_args:
+      http: [--webroot, --webroot-path, "{{ nginx_webroot }}"]
+      cloudflare:
+        - --dns-cloudflare
+        - --dns-cloudflare-credentials
+        - "{{ nginx_cloudflare_credentials }}"
+        - --dns-cloudflare-propagation-seconds
+        - "{{ nginx_certbot_cloudflare_wait | string }}"
+  when: >-
+    not nginx_live.stat.exists or nginx_requested.content is not defined
+    or nginx_requested.content | b64decode | from_json != nginx_settings
+  block:
+    # --force-renewal: a new challenge, domain list or CA is used (and proven
+    # to work) now, not at the next renewal.
+    - name: "Run certbot: {{ nginx_cert.name }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos',
+              '--email', nginx_certbot_email, '--server', nginx_certbot_server,
+              '--cert-name', nginx_cert.name, '--force-renewal', '--renew-with-new-domains']
+             + (['--break-my-certs'] if nginx_certbot_staging | bool else [])
+             + nginx_challenge_args[nginx_certbot_challenge]
+             + (['--domain'] | product(nginx_cert.domains) | flatten) }}
+      changed_when: true
+
+    - name: "Remember the settings: {{ nginx_cert.name }}"
+      ansible.builtin.copy:
+        content: "{{ nginx_settings | to_json }}"
+        dest: "{{ nginx_state_dir }}/certbot-{{ nginx_cert.name }}.json"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: "Note the new certificate: {{ nginx_cert.name }}"
+      ansible.builtin.set_fact:
+        nginx_certbot_changed: true

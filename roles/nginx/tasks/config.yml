@@ -1,0 +1,52 @@
+---
+# Group www-data: nginx workers read password files, other users do not.
+- name: Copy your configuration
+  ansible.builtin.copy:
+    src: "{{ nginx_config_dir | regex_replace('/+$', '') }}/"
+    dest: "{{ nginx_dir }}/"
+    owner: root
+    group: www-data
+    mode: "0640"
+    directory_mode: "0755"
+  register: nginx_copied
+
+- name: Configure logging with timings
+  ansible.builtin.template:
+    src: 00-logging.conf.j2
+    dest: "{{ nginx_dir }}/{{ nginx_logging_conf }}"
+    owner: root
+    group: www-data
+    mode: "0640"
+  register: nginx_logging
+
+# Debian's nginx.conf logs to the same file: every request would be logged twice.
+- name: Turn off Debian's access log line
+  ansible.builtin.replace:
+    path: "{{ nginx_dir }}/nginx.conf"
+    regexp: '^(\s*)(access_log /var/log/nginx/access\.log;)'
+    replace: '\1# \2 # replaced by conf.d/00-logging.conf'
+  register: nginx_debian_log
+  when: "'nginx.conf' not in nginx_source_files"
+
+- name: Find installed configuration files
+  ansible.builtin.find:
+    paths: "{{ [nginx_dir] | product(nginx_purged_dirs) | map('join', '/') | list }}"
+    file_type: any
+    recurse: true
+    hidden: true
+  register: nginx_installed
+
+- name: Remove files that are not in your configuration
+  vars:
+    nginx_kept: >-
+      {{ (nginx_source_files + [nginx_logging_conf] + ([nginx_acme_conf] if nginx_acme_http else []))
+         | map('regex_replace', '^', nginx_dir ~ '/') | list }}
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  register: nginx_purged
+  loop: "{{ nginx_installed.files | rejectattr('isdir') | map(attribute='path') | reject('in', nginx_kept) | list }}"
+
+- name: Note a changed configuration
+  ansible.builtin.set_fact:
+    nginx_config_changed: "{{ nginx_copied is changed or nginx_logging is changed or nginx_debian_log is changed or nginx_purged is changed }}"

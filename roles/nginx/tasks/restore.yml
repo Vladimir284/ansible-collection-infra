@@ -1,0 +1,37 @@
+---
+- name: Keep the reason of the failure
+  ansible.builtin.set_fact:
+    nginx_failure: >-
+      {{ ansible_failed_task.name }}:
+      {{ [ansible_failed_result.msg | default(''), ansible_failed_result.stderr | default('')] | select | join(' / ') }}
+
+- name: Look for the backup
+  ansible.builtin.stat:
+    path: "{{ nginx_state_dir }}/backup.tar"
+  register: nginx_backup
+
+- name: Report a missing backup
+  ansible.builtin.fail:
+    msg: "nginx configuration failed and there is no working configuration to restore. {{ nginx_failure }}"
+  when: not nginx_backup.stat.exists
+
+- name: Put the backup back
+  ansible.builtin.shell:
+    cmd: >-
+      find {{ nginx_dir | quote }} -mindepth 1 -maxdepth 1 ! -name ssl -exec rm -rf {} +
+      && tar -C {{ nginx_dir | quote }} -xpf {{ (nginx_state_dir ~ '/backup.tar') | quote }}
+  changed_when: true
+
+- name: Load the restored configuration
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Clear the pending mark after the restore
+  ansible.builtin.file:
+    path: "{{ nginx_state_dir }}/pending"
+    state: absent
+
+- name: Report the failure
+  ansible.builtin.fail:
+    msg: "nginx configuration failed; the last working configuration was restored. {{ nginx_failure }}"
