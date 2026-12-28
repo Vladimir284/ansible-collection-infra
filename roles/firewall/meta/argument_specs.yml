@@ -71,6 +71,12 @@ argument_specs:
             default: accept
             choices: [accept, drop, reject]
             description: What to do with matching packets.
+      firewall_forward_interfaces:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Interfaces whose forwarded traffic this role accepts, because another role filters it, e.g. C(wg0) of the wireguard role.
       firewall_log_dropped:
         type: bool
         default: true

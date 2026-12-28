@@ -1,0 +1,76 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install test tools
+      ansible.builtin.apt:
+        name: [iproute2, python3, wireguard-tools, procps]
+        state: present
+        update_cache: true
+
+# A network behind the server: 10.99.0.2 has no route to the VPN network, so
+# it answers peers only if the server masquerades them.
+- name: Prepare the server
+  hosts: wireguard-server
+  become: true
+  tasks:
+    - name: Create the network behind the server
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          ip netns add lan
+          ip link add lan-host type veth peer name lan-client
+          ip link set lan-client netns lan
+          ip addr add 10.99.0.1/24 dev lan-host
+          ip link set lan-host up
+          ip netns exec lan ip addr add 10.99.0.2/24 dev lan-client
+          ip netns exec lan ip link set lan-client up
+          ip netns exec lan ip link set lo up
+        creates: /run/netns/lan
+
+    - name: Start listeners behind the server
+      ansible.builtin.command:
+        argv: [systemd-run, "--unit=listen-{{ item }}", ip, netns, exec, lan, python3, -m, http.server, "{{ item }}", --bind, 10.99.0.2]
+        creates: "/run/systemd/transient/listen-{{ item }}.service"
+      loop: [8080, 8081]
+
+    - name: Set up the firewall
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.firewall
+
+- name: Create the peer files like wg-gen
+  hosts: wireguard-client
+  become: true
+  tasks:
+    - name: Create the keys of the peer
+      ansible.builtin.shell:
+        cmd: umask 077 && wg genkey > /root/private && wg pubkey < /root/private > /root/public && wg genpsk > /root/psk
+        creates: /root/psk
+
+    - name: Read the keys
+      ansible.builtin.command:
+        argv: [cat, /root/public, /root/psk]
+      register: wireguard_prepare_keys
+      changed_when: false
+
+    - name: Create the peer directory
+      ansible.builtin.file:
+        path: "{{ test_dir }}/peers"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Write the peer file
+      ansible.builtin.copy:
+        content: |
+          # client
+          [Peer]
+          PublicKey = {{ wireguard_prepare_keys.stdout_lines[0] }}
+          PresharedKey = {{ wireguard_prepare_keys.stdout_lines[1] }}
+          AllowedIPs = 10.0.0.2/32
+        dest: "{{ test_dir }}/peers/client.peer"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

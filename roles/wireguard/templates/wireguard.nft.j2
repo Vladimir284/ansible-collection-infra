@@ -1,0 +1,31 @@
+#jinja2: lstrip_blocks: True
+{{ wireguard_marker }} - changes are overwritten.
+# Loaded before the tunnel starts. Replaces only the table below.
+table inet {{ wireguard_table }}
+delete table inet {{ wireguard_table }}
+
+table inet {{ wireguard_table }} {
+    # Traffic through this host from, to or between peers.
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+
+        iifname != "{{ wireguard_interface }}" oifname != "{{ wireguard_interface }}" accept
+        ct state established,related accept
+{% for r in wireguard_forward %}
+{%   set ports = [] if r.port | default(none, true) is none
+                 else ([r.port] if r.port is string or r.port is number else r.port) %}
+        ip saddr { {{ r.sources | join(', ') }} } ip daddr { {{ r.destinations | join(', ') }} }
+{%-  if ports %} {{ r.proto | default('tcp') }} dport { {{ ports | join(', ') }} }{% endif %} accept comment "{{ r.name }}"
+{% endfor %}
+        limit rate 10/minute burst 20 packets log prefix "wireguard drop: " level info
+        drop
+    }
+{% if wireguard_masquerade %}
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+
+        ip saddr { {{ wireguard_networks | join(', ') }} } oifname != "{{ wireguard_interface }}" masquerade
+    }
+{% endif %}
+}

@@ -1,0 +1,29 @@
+---
+- name: "Refuse: {{ refuse.case }}"
+  block:
+    - name: "Run role with {{ refuse.case }}"
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.wireguard
+      vars:
+        wireguard_address: "{{ refuse.address | default('10.0.0.1/24') }}"
+        wireguard_peers_dir: "{{ refuse.peers_dir | default(test_dir ~ '/peers') }}"
+        wireguard_forward: "{{ refuse.forward | default([]) }}"
+
+    - name: "Role did not fail on {{ refuse.case }}"
+      ansible.builtin.fail:
+        msg: "Role accepted {{ refuse.case }}."
+  rescue:
+    # A failed loop task reports "One or more items failed" in msg and the
+    # real message per item in results, so search both.
+    - name: "Assert the failure explains {{ refuse.case }}"
+      vars:
+        wireguard_address: "{{ refuse.address | default('10.0.0.1/24') }}"
+        wireguard_peers_dir: "{{ refuse.peers_dir | default(test_dir ~ '/peers') }}"
+        wireguard_forward: "{{ refuse.forward | default([]) }}"
+        refuse_messages: >-
+          {{ ([ansible_failed_result.msg | default('')]
+              + ansible_failed_result.results | default([]) | map(attribute='msg', default='') | list)
+             | join(' | ') }}
+      ansible.builtin.assert:
+        that: refuse.expect in refuse_messages
+        fail_msg: "Unexpected failure for {{ refuse.case }}: {{ refuse_messages }}"

@@ -67,6 +67,12 @@ table inet {{ firewall_table }} {
 
     chain forward {
         type filter hook forward priority filter; policy drop;
+{% if firewall_forward_interfaces | length > 0 %}
+
+        # firewall_forward_interfaces: filtered by the role that owns the interface.
+        iifname { "{{ firewall_forward_interfaces | join('", "') }}" } accept
+        oifname { "{{ firewall_forward_interfaces | join('", "') }}" } accept
+{% endif %}
     }
 
     chain output {

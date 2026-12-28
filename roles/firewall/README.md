@@ -4,7 +4,7 @@ Host firewall with **nftables** on Debian 13 (trixie): inbound rules from variab
 
 - Inbound: everything is dropped unless a rule allows it.
 - Outbound: everything is allowed (optionally: only what your rules allow).
-- Forwarding: dropped (no routing, no Docker).
+- Forwarding: dropped (no routing, no Docker), except for interfaces another role filters, such as a WireGuard tunnel.
 - IPv4 and IPv6 in one ruleset.
 
 ## Example
@@ -44,6 +44,7 @@ firewall_rules:
 | `firewall_rules` | `[]` | Inbound rules (see below). |
 | `firewall_output_policy` | `accept` | `accept`: all outbound traffic is allowed. `drop`: only `firewall_output_rules` (see below). |
 | `firewall_output_rules` | `[]` | Outbound rules: same keys, with `destinations` instead of `sources`. |
+| `firewall_forward_interfaces` | `[]` | Interfaces whose forwarded traffic is accepted here because another role filters it, e.g. `[wg0]` with the [wireguard](../wireguard/README.md) role. Without such a role, everything may be forwarded there. |
 | `firewall_log_dropped` | `true` | Log dropped packets to the journal (rate-limited, prefix `firewall drop in:` / `out:`). |
 | `firewall_rollback_timeout` | `60` | Seconds until a change is rolled back unless it is confirmed (see Lockout protection). At least 20. |
 | `firewall_try` | `false` | Apply the rules for `firewall_rollback_timeout` seconds only, then restore the previous ones. |

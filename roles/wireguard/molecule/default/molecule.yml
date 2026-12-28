@@ -1,0 +1,45 @@
+---
+# The CI workflow already exposes this collection and installs requirements.yml,
+# so skip Molecule's own build-and-install of the collection.
+prerun: false
+driver:
+  name: docker
+platforms:
+  - name: wireguard-server
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+  - name: wireguard-client
+    image: geerlingguy/docker-debian13-ansible:latest
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        test_dir: "${MOLECULE_EPHEMERAL_DIRECTORY}/wireguard"
+    host_vars:
+      wireguard-server:
+        firewall_ssh_sources: [10.99.0.0/24]
+        firewall_rules: [{name: wireguard, port: 51820, proto: udp}]
+        firewall_forward_interfaces: [wg0]
+        wireguard_mode: server
+        wireguard_peers_dir: "{{ test_dir }}/peers"
+        wireguard_server_public_key_file: "{{ test_dir }}/server_public.key"
+        wireguard_forward:
+          - {name: peers-to-web, sources: [10.0.0.0/24], destinations: [10.99.0.2], port: 8080}
+          - {name: lan-to-peers, sources: [10.99.0.0/24], destinations: [10.0.0.0/24]}
+      wireguard-client:
+        wireguard_mode: client
+        wireguard_client_conf: "{{ test_dir }}/client.conf"
+verifier:
+  name: ansible

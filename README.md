@@ -19,6 +19,7 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 | [firewall](roles/firewall/README.md) | Host firewall with nftables: inbound rules from variables, built-in SSH access, lockout checks and automatic rollback. |
 | [nginx](roles/nginx/README.md) | nginx with your own configuration files, TLS from files, self-signed or Let's Encrypt (http or Cloudflare DNS), and restore of broken configurations. |
 | [fail2ban](roles/fail2ban/README.md) | Ban addresses with failed SSH logins, optionally also unwanted nginx requests, on all ports with nftables. |
+| [wireguard](roles/wireguard/README.md) | WireGuard VPN server with one file per peer and rules for what they reach, or WireGuard client. |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 

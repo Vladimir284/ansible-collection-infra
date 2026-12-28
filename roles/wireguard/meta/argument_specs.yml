@@ -1,0 +1,70 @@
+---
+argument_specs:
+  main:
+    short_description: WireGuard VPN server or client (IPv4).
+    options:
+      wireguard_mode:
+        type: str
+        required: true
+        choices: [server, client]
+        description: Role of this host in the VPN.
+      wireguard_interface:
+        type: str
+        default: wg0
+        description: Name of the tunnel interface.
+      wireguard_address:
+        type: str
+        default: 10.0.0.1/24
+        description: Server. IPv4 address in the tunnel, with the size of the VPN network.
+      wireguard_listen_port:
+        type: int
+        default: 51820
+        description: Server. UDP port.
+      wireguard_peers_dir:
+        type: str
+        default: ""
+        description: Server. Absolute path of a directory on the controller with one C(<name>.peer) file per peer.
+      wireguard_server_public_key_file:
+        type: str
+        default: ""
+        description: Server. Absolute path of a file on the controller that receives the public key.
+      wireguard_forward:
+        type: list
+        elements: dict
+        default: []
+        description: Server. Traffic allowed through the server, from, to or between peers. Everything else is dropped.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the rule. Letters, digits, '-', '_' and '.'. Unique.
+          sources:
+            type: list
+            elements: str
+            required: true
+            description: IPv4 addresses or CIDRs that open the connection.
+          destinations:
+            type: list
+            elements: str
+            required: true
+            description: IPv4 addresses or CIDRs they may reach.
+          port:
+            type: raw
+            description: Port, range like C(8000-8100) or a list of them. Without it every port and protocol is allowed.
+          proto:
+            type: str
+            default: tcp
+            choices: [tcp, udp]
+            description: Protocol of C(port).
+      wireguard_masquerade:
+        type: bool
+        default: true
+        description: Server. Replace the address of peers by the server's own one when they reach other networks.
+      wireguard_client_conf:
+        type: str
+        default: ""
+        description: Client. Absolute path of the client configuration on the controller. Required for C(client).
+      wireguard_lockout_check:
+        type: bool
+        default: true
+        description: Refuse routes that would send the answers to the Ansible controller into the tunnel.

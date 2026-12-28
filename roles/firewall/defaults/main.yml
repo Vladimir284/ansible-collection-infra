@@ -12,6 +12,10 @@ firewall_rules: []
 firewall_output_policy: accept
 firewall_output_rules: []
 
+# Interfaces whose forwarded traffic is left to another role, e.g. [wg0] on a
+# WireGuard server. Forwarding between all other interfaces is dropped.
+firewall_forward_interfaces: []
+
 # Log dropped packets to the kernel log / journal (rate-limited).
 firewall_log_dropped: true
 

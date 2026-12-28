@@ -1,0 +1,68 @@
+---
+- name: Require the client configuration
+  ansible.builtin.assert:
+    that: wireguard_client_conf.startswith('/') and wireguard_client_conf is file
+    fail_msg: "wireguard_client_conf must be the absolute path of an existing file on the controller, got: \"{{ wireguard_client_conf }}\""
+    quiet: true
+
+- name: Install WireGuard
+  ansible.builtin.apt:
+    name: "{{ wireguard_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check the client configuration
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', 'wireguard_config.py') }}"]
+    stdin: "{{ wireguard_input | to_json }}"
+  vars:
+    wireguard_input:
+      action: check
+      mode: client
+      interface: "{{ wireguard_interface }}"
+      text: "{{ lookup('ansible.builtin.file', wireguard_client_conf) }}"
+      ssh_client: "{{ wireguard_ssh_connection.stdout.split() | first | default('') }}"
+      lockout_check: "{{ wireguard_lockout_check }}"
+  register: wireguard_checked
+  changed_when: false
+  no_log: true
+
+- name: Require a correct client configuration
+  ansible.builtin.assert:
+    that: (wireguard_checked.stdout | from_json).errors | length == 0
+    fail_msg: "Nothing was changed. {{ (wireguard_checked.stdout | from_json).errors | join('; ') }}"
+    quiet: true
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ wireguard_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the client configuration
+  ansible.builtin.copy:
+    src: "{{ wireguard_client_conf }}"
+    dest: "{{ wireguard_conf }}"
+    owner: root
+    group: root
+    mode: "0600"
+  register: wireguard_client_installed
+  no_log: true
+
+- name: Enable and start the tunnel
+  ansible.builtin.systemd_service:
+    name: "{{ wireguard_service }}"
+    enabled: true
+    state: started
+  register: wireguard_started
+
+- name: Restart the tunnel
+  ansible.builtin.systemd_service:
+    name: "{{ wireguard_service }}"
+    state: restarted
+  when:
+    - wireguard_client_installed is changed
+    - wireguard_started is not changed

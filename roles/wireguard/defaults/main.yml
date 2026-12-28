@@ -1,0 +1,27 @@
+---
+# Required: server or client.
+# wireguard_mode:
+
+wireguard_interface: wg0
+
+# --- server ---------------------------------------------------------------
+# Address of the server inside the tunnel, with the size of the VPN network.
+wireguard_address: 10.0.0.1/24
+wireguard_listen_port: 51820
+# Directory on the controller with one <name>.peer file per peer, e.g.
+# "{{ inventory_dir }}/files/wireguard/server_snippets". Empty = no peers yet.
+wireguard_peers_dir: ""
+# File on the controller that receives the server's public key. Empty = only shown.
+wireguard_server_public_key_file: ""
+# Who may reach what THROUGH the server, in both directions. Empty = peers
+# reach only the server itself. See README.md for the keys of each rule.
+wireguard_forward: []
+# Hide peers behind the server's own address when they reach other networks.
+wireguard_masquerade: true
+
+# --- client ---------------------------------------------------------------
+# The peer's client.conf on the controller, copied as it is (use Ansible Vault).
+wireguard_client_conf: ""
+
+# Refuse routes that would cut off the Ansible connection.
+wireguard_lockout_check: true
