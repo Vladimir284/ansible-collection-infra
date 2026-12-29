@@ -1,0 +1,13 @@
+server {
+    listen 443 ssl;
+    server_name own.lan;
+    ssl_certificate /etc/nginx/ssl/own.crt;
+    ssl_certificate_key /etc/nginx/ssl/own.key;
+}
+
+server {
+    listen 443 ssl;
+    server_name uploaded.lan;
+    ssl_certificate /etc/nginx/ssl/uploaded.crt;
+    ssl_certificate_key /etc/nginx/ssl/uploaded.key;
+}

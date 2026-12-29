@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# The standard "combined" format with the timings appended, so tools that
+# read "combined" keep working.
+log_format timed '$remote_addr - $remote_user [$time_local] "$request" '
+                 '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                 'host=$host rt=$request_time uct=$upstream_connect_time '
+                 'uht=$upstream_header_time urt=$upstream_response_time';
+access_log /var/log/nginx/access.log timed;

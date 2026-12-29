@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- `nginx` role: nginx with your own configuration files, certificates from files, self-signed or Let's Encrypt (http or Cloudflare DNS challenge), and automatic restore of a broken configuration.
+- `fail2ban` role: ban addresses with failed SSH logins, optionally also unwanted nginx requests, on all ports with nftables.
+- `wireguard` role: WireGuard VPN server with one file per peer and rules for what they reach, or WireGuard client.
+- `firewall` role: `firewall_forward_interfaces` leaves the forwarded traffic of an interface to another role, e.g. `wireguard`.
+- `reset_identity` playbook: new SSH host keys, machine-id and random seed for a VM cloned from a template.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

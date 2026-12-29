@@ -1,0 +1,115 @@
+---
+# ---------------------------------------------------------------------------
+# Validate first: nginx is not touched unless everything fits together.
+# ---------------------------------------------------------------------------
+- name: Validate the variables
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install packages
+  ansible.builtin.apt:
+    name: "{{ nginx_packages + (nginx_certbot_packages if nginx_tls == 'certbot' else []) }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check the uploaded certificates
+  ansible.builtin.include_tasks: check_cert.yml
+  loop: "{{ nginx_tls_certs | selectattr('cert', 'defined') | list if nginx_tls == 'files' else [] }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Create the state directory
+  ansible.builtin.file:
+    path: "{{ nginx_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# ---------------------------------------------------------------------------
+# Back up the last working configuration. The "pending" file exists while a
+# change is not live yet: a run that was cut off is finished by the next one,
+# and its half-written files never replace the backup.
+# ---------------------------------------------------------------------------
+- name: Look for an interrupted run
+  ansible.builtin.stat:
+    path: "{{ nginx_state_dir }}/pending"
+  register: nginx_pending
+
+- name: Test the current configuration
+  ansible.builtin.command:
+    argv: [nginx, -t]
+  register: nginx_test_before
+  changed_when: false
+  failed_when: false
+
+# Without ssl/: keys created on the host must survive a restore.
+- name: Back up the working configuration
+  ansible.builtin.command:
+    argv: [tar, -C, "{{ nginx_dir }}", --exclude=./ssl, -cpf, "{{ nginx_state_dir }}/backup.tar", .]
+  changed_when: false
+  when:
+    - not nginx_pending.stat.exists
+    - nginx_test_before.rc == 0
+
+- name: Mark the change as pending
+  ansible.builtin.file:
+    path: "{{ nginx_state_dir }}/pending"
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+  changed_when: false
+
+- name: Apply the configuration
+  block:
+    - name: Install certificates from files
+      ansible.builtin.include_tasks: tls_files.yml
+      when: nginx_tls == 'files'
+
+    - name: Get certificates with certbot
+      ansible.builtin.include_tasks: certbot.yml
+      when: nginx_tls == 'certbot'
+
+    - name: Install the configuration
+      ansible.builtin.include_tasks: config.yml
+
+    - name: Test the new configuration
+      ansible.builtin.command:
+        argv: [nginx, -t]
+      changed_when: false
+
+    - name: Enable and start nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        enabled: true
+        state: started
+
+    - name: Reload nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+      when: >-
+        nginx_pending.stat.exists or nginx_config_changed
+        or (nginx_tls == 'files' and nginx_tls_files_changed)
+        or (nginx_tls == 'certbot' and nginx_certbot_changed)
+  rescue:
+    - name: Restore the last working configuration
+      ansible.builtin.include_tasks: restore.yml
+
+- name: Clear the pending mark
+  ansible.builtin.file:
+    path: "{{ nginx_state_dir }}/pending"
+    state: absent
+  changed_when: false
+
+- name: Set the log retention
+  ansible.builtin.lineinfile:
+    path: "{{ nginx_logrotate_file }}"
+    regexp: '^\s*rotate\s+\d+'
+    line: "\trotate {{ nginx_log_retention_days }}"
+    insertafter: '^\s*daily'
+    owner: root
+    group: root
+    mode: "0644"

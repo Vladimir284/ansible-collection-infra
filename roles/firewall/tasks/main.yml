@@ -102,10 +102,11 @@
       - firewall_ssh_sources | length > 0
       - firewall_rollback_timeout >= 20
       - firewall_ssh_port >= 0 and firewall_ssh_port <= 65535
+      - firewall_forward_interfaces | reject('match', '^[A-Za-z0-9_.-]{1,15}$') | list | length == 0
     fail_msg: >-
       firewall_ssh_sources must list at least one address or CIDR (use ["0.0.0.0/0", "::/0"] for
       anywhere); firewall_rollback_timeout must be at least 20 seconds; firewall_ssh_port must be
-      0 (detect) or a port number.
+      0 (detect) or a port number; firewall_forward_interfaces must list interface names.
     quiet: true
 
 - name: Require unique rule names

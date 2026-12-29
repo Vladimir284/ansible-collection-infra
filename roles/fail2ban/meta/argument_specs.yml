@@ -1,0 +1,37 @@
+---
+argument_specs:
+  main:
+    short_description: Ban addresses with failed SSH logins or unwanted nginx requests.
+    options:
+      fail2ban_ignoreip:
+        type: list
+        elements: str
+        default: []
+        description: Addresses or CIDRs (IPv4 and IPv6) that are never banned. The host itself never is.
+      fail2ban_maxretry:
+        type: int
+        default: 5
+        description: Failures within C(fail2ban_findtime) that lead to a ban.
+      fail2ban_findtime:
+        type: str
+        default: 10m
+        description: Period in which failures are counted. Seconds, or a number with C(s), C(m), C(h), C(d) or C(w).
+      fail2ban_bantime:
+        type: str
+        default: 1h
+        description: Length of the first ban.
+      fail2ban_bantime_increment:
+        type: bool
+        default: true
+        description: Double the length with every further ban of the same address.
+      fail2ban_bantime_max:
+        type: str
+        default: 1w
+        description: Longest ban when C(fail2ban_bantime_increment) is on.
+      fail2ban_jails:
+        type: dict
+        default: {}
+        description:
+          - Changes per jail, with the jail name as key.
+          - Jails are C(sshd), C(recidive), C(nginx-http-auth), C(nginx-botsearch), C(nginx-limit-req), C(nginx-forbidden) and C(nginx-bad-request).
+          - Keys are C(enabled), C(maxretry), C(findtime), C(bantime) and, for nginx jails, C(logpath) (a list).

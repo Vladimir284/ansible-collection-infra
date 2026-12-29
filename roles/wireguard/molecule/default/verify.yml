@@ -1,0 +1,128 @@
+---
+- name: Verify what the peer reaches
+  hosts: wireguard-client
+  become: true
+  gather_facts: false
+  tasks:
+    # 8080 is allowed (and needs masquerading), 8081 has no rule.
+    - name: Connect through the tunnel
+      ansible.builtin.command:
+        argv: [timeout, "3", bash, -c, "</dev/tcp/10.99.0.2/{{ item.port }}"]
+      register: wireguard_verify_probe
+      changed_when: false
+      failed_when: (wireguard_verify_probe.rc == 0) != item.open
+      retries: 5
+      delay: 1
+      until: (wireguard_verify_probe.rc == 0) == item.open
+      loop:
+        - {port: 8080, open: true}
+        - {port: 8081, open: false}
+
+    - name: Start a listener on the peer
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=listen-9000, python3, -m, http.server, "9000", --bind, 10.0.0.2]
+        creates: /run/systemd/transient/listen-9000.service
+
+- name: Verify the server
+  hosts: wireguard-server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Add the route to the peers behind the server
+      ansible.builtin.command:
+        argv: [ip, netns, exec, lan, ip, route, replace, 10.0.0.0/24, via, 10.99.0.1]
+      changed_when: false
+
+    - name: Reach the peer from the server and from the network behind it
+      ansible.builtin.command:
+        cmd: "{{ item }} timeout 3 bash -c '</dev/tcp/10.0.0.2/9000'"
+      changed_when: false
+      loop: [env, ip netns exec lan]
+
+    - name: Read when the tunnel started
+      ansible.builtin.command:
+        argv: [systemctl, show, wg-quick@wg0, --property=ActiveEnterTimestampMonotonic]
+      register: wireguard_verify_before
+      changed_when: false
+
+    - name: Create the key of a second peer
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: set -o pipefail; wg genkey | wg pubkey
+      register: wireguard_verify_key
+      changed_when: false
+
+    - name: Add the second peer
+      ansible.builtin.copy:
+        content: |
+          [Peer]
+          PublicKey = {{ wireguard_verify_key.stdout }}
+          AllowedIPs = 10.0.0.3/32
+        dest: "{{ test_dir }}/peers/second.peer"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Run the role with the second peer
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.wireguard
+
+    - name: Read when the tunnel started, with the second peer
+      ansible.builtin.command:
+        argv: [systemctl, show, wg-quick@wg0, --property=ActiveEnterTimestampMonotonic]
+      register: wireguard_verify_after
+      changed_when: false
+
+    - name: Read the active peers
+      ansible.builtin.command:
+        argv: [wg, show, wg0, peers]
+      register: wireguard_verify_peers
+      changed_when: false
+
+    - name: Read the permissions of the files with the private key
+      ansible.builtin.stat:
+        path: "/etc/wireguard/{{ item }}"
+      register: wireguard_verify_files
+      loop: [wg0.key, wg0.conf]
+
+    - name: Assert the peer was added without a restart
+      ansible.builtin.assert:
+        that:
+          - wireguard_verify_after.stdout == wireguard_verify_before.stdout
+          - wireguard_verify_peers.stdout_lines | length == 2
+          - wireguard_verify_files.results | map(attribute='stat.mode') | unique | list == ['0600']
+        fail_msg: "{{ wireguard_verify_before.stdout }} / {{ wireguard_verify_after.stdout }} / {{ wireguard_verify_peers.stdout }}"
+
+    # Restarting nftables flushes all rules: the tunnel must not run without them.
+    - name: Restart nftables
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: restarted
+      changed_when: false
+
+    - name: Require the rules after the restart
+      ansible.builtin.command:
+        argv: [nft, list, table, inet, vladisadmin_wireguard]
+      register: wireguard_verify_table
+      changed_when: false
+      until: wireguard_verify_table.rc == 0
+      retries: 10
+      delay: 1
+
+- name: Verify the peer after the restart
+  hosts: wireguard-client
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Connect through the tunnel again
+      ansible.builtin.command:
+        argv: [timeout, "3", bash, -c, "</dev/tcp/10.99.0.2/{{ item.port }}"]
+      register: wireguard_verify_again
+      changed_when: false
+      failed_when: (wireguard_verify_again.rc == 0) != item.open
+      retries: 10
+      delay: 2
+      until: (wireguard_verify_again.rc == 0) == item.open
+      loop:
+        - {port: 8080, open: true}
+        - {port: 8081, open: false}

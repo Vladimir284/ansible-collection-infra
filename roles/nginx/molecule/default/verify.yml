@@ -1,0 +1,145 @@
+---
+- name: Verify the host without TLS
+  hosts: nginx-none
+  become: true
+  tasks:
+    - name: Request the site
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        return_content: true
+      register: nginx_verify_site
+
+    - name: Read the installed files
+      ansible.builtin.shell:
+        cmd: |
+          ls /etc/nginx/conf.d /etc/nginx/sites-enabled /etc/nginx/snippets
+          grep -E '^\s*rotate' /etc/logrotate.d/nginx
+          grep -c 'GET / .* rt=' /var/log/nginx/access.log
+          grep -c 'GET / ' /var/log/nginx/access.log
+      register: nginx_verify_files
+      changed_when: false
+
+    - name: Assert expected state
+      ansible.builtin.assert:
+        that:
+          - nginx_verify_site.content == 'none works'
+          - "'default' not in nginx_verify_files.stdout_lines"
+          - "'snakeoil.conf' not in nginx_verify_files.stdout_lines"
+          - "'00-logging.conf' in nginx_verify_files.stdout_lines"
+          - nginx_verify_files.stdout_lines | select('match', '^\s*rotate 30$') | length == 1
+          # Every request once, with timings.
+          - nginx_verify_files.stdout_lines[-1] == nginx_verify_files.stdout_lines[-2]
+        fail_msg: "{{ nginx_verify_files.stdout }}"
+
+    - name: Invalid input and broken configurations must be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - {case: broken configuration, config_dir: "{{ test_files }}/broken", expect: last working configuration was restored}
+        - {case: missing directory, config_dir: "{{ test_files }}/nowhere", expect: No files found}
+        - {case: relative directory, config_dir: files/nginx, expect: absolute path}
+        - {case: files without certificates, tls: files, expect: needs at least one certificate}
+        - {case: key without certificate, tls: files, certs: [{name: a, key: "{{ test_certs }}/other.key"}], expect: "'key' needs 'cert'"}
+        - {case: unknown key, tls: files, certs: [{name: a, crt: x}], expect: crt}
+        - case: key of another certificate
+          tls: files
+          certs: [{name: a, cert: "{{ test_certs }}/uploaded.crt", key: "{{ test_certs }}/other.key"}]
+          expect: does not belong to the private key
+        - case: certificate without any key
+          tls: files
+          certs: [{name: a, cert: "{{ test_certs }}/uploaded.crt"}]
+          expect: no private key yet
+        - {case: wildcard over http, tls: certbot, certbot_certs: [{name: a, domains: ["*.example.com"]}], expect: wildcards need}
+      loop_control:
+        loop_var: refuse
+        label: "{{ refuse.case }}"
+
+    - name: Request the site after the refusals
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        return_content: true
+      register: nginx_verify_after
+      failed_when: nginx_verify_after.content != 'none works'
+
+- name: Verify the hosts with TLS
+  hosts: all:!nginx-none
+  become: true
+  gather_facts: false
+  vars:
+    served:
+      nginx-files: [own.lan, uploaded.lan]
+      nginx-http: [app.example.com]
+      nginx-cloudflare: [app.example.com]
+    expected:
+      nginx-files: ["DNS:own.lan, IP Address:192.168.1.5", "CN=uploaded.lan"]
+      nginx-http: ["Pebble", "DNS:www.example.com"]
+      nginx-cloudflare: ["Pebble", "DNS:*.example.com"]
+  tasks:
+    - name: Read the served certificates
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: >-
+          set -o pipefail;
+          openssl s_client -connect 127.0.0.1:443 -servername {{ item }} </dev/null 2>/dev/null
+          | openssl x509 -noout -issuer -serial -ext subjectAltName
+      register: nginx_verify_tls
+      changed_when: false
+      loop: "{{ served[inventory_hostname] }}"
+
+    - name: Assert the expected certificates are served
+      ansible.builtin.assert:
+        that: item in nginx_verify_tls.results | map(attribute='stdout') | join(' ')
+        fail_msg: "{{ item }} not in {{ nginx_verify_tls.results | map(attribute='stdout') | list }}"
+      loop: "{{ expected[inventory_hostname] }}"
+
+    - name: Read the permissions of the secrets
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: nginx_verify_secrets
+      failed_when: nginx_verify_secrets.stat.mode != '0600' or nginx_verify_secrets.stat.pw_name != 'root'
+      loop: >-
+        {{ {'nginx-files': ['/etc/nginx/ssl/own.key', '/etc/nginx/ssl/uploaded.key'],
+            'nginx-cloudflare': ['/etc/letsencrypt/cloudflare.ini']}[inventory_hostname] | default([]) }}
+
+- name: Verify renewal
+  hosts: nginx-http:nginx-cloudflare
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, certbot.timer]
+      changed_when: false
+
+    - name: Renew now
+      ansible.builtin.command:
+        argv: [certbot, renew, --force-renewal, --no-random-sleep-on-renew]
+      changed_when: false
+
+    # nginx must serve the new certificate without help: the hook reloads it.
+    - name: Compare the served certificate with the renewed one
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o pipefail
+          openssl s_client -connect 127.0.0.1:443 -servername app.example.com </dev/null 2>/dev/null | openssl x509 -noout -serial
+          openssl x509 -in /etc/letsencrypt/live/app/cert.pem -noout -serial
+      register: nginx_verify_renewed
+      changed_when: false
+      until: nginx_verify_renewed.stdout_lines | unique | length == 1
+      retries: 5
+      delay: 1
+
+- name: Verify the redirect to https
+  hosts: nginx-http
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Request a certbot domain over http
+      ansible.builtin.uri:
+        url: http://127.0.0.1/page
+        headers:
+          Host: app.example.com
+        follow_redirects: none
+        status_code: 301
+      register: nginx_verify_redirect
+      failed_when: nginx_verify_redirect.location | default('') != 'https://app.example.com/page'

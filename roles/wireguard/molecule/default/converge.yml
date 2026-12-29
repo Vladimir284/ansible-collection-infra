@@ -1,0 +1,51 @@
+---
+- name: Converge - server
+  hosts: wireguard-server
+  become: true
+  tasks:
+    - name: Configure the server
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.wireguard
+
+    - name: Invalid input must be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - {case: overlapping VPN network, expect: overlaps 10.99.0.0/24, address: 10.99.0.9/16}
+        - {case: missing network size, expect: must be an IPv4 address with the network size, address: 10.0.0.1}
+        - {case: missing peers directory, expect: Invalid setting, peers_dir: /nowhere}
+        - {case: invalid forward rule, expect: "Forward rule 'bad' is invalid", forward: [{name: bad, sources: [lan], destinations: [10.0.0.2]}]}
+      loop_control:
+        loop_var: refuse
+        label: "{{ refuse.case }}"
+
+- name: Converge - client
+  hosts: wireguard-client
+  become: true
+  tasks:
+    - name: Read the keys of the peer
+      ansible.builtin.command:
+        argv: [cat, /root/private, /root/psk]
+      register: wireguard_converge_keys
+      changed_when: false
+
+    - name: Write the client configuration like wg-gen
+      ansible.builtin.copy:
+        content: |
+          [Interface]
+          PrivateKey = {{ wireguard_converge_keys.stdout_lines[0] }}
+          Address = 10.0.0.2/32
+
+          [Peer]
+          PublicKey = {{ lookup('ansible.builtin.file', test_dir ~ '/server_public.key') }}
+          PresharedKey = {{ wireguard_converge_keys.stdout_lines[1] }}
+          Endpoint = {{ hostvars['wireguard-server'].ansible_facts.default_ipv4.address }}:51820
+          AllowedIPs = 10.0.0.0/24, 10.99.0.0/24
+          PersistentKeepalive = 25
+        dest: "{{ wireguard_client_conf }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Configure the client
+      ansible.builtin.include_role:
+        name: vladisadmin.infra.wireguard

@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+[Definition]
+logtarget = SYSTEMD-JOURNAL
+# Longer than the longest default ban, so repeat offenders are remembered.
+dbpurgeage = 8d

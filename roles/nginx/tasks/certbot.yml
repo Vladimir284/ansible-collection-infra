@@ -1,0 +1,81 @@
+---
+- name: Reset the certbot result
+  ansible.builtin.set_fact:
+    nginx_certbot_changed: false
+
+# --- http challenge: nginx must answer on port 80 before certbot runs ------
+- name: Create the challenge directory
+  ansible.builtin.file:
+    path: "{{ nginx_webroot }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: nginx_acme_http
+
+- name: Serve the challenges
+  ansible.builtin.template:
+    src: 01-acme.conf.j2
+    dest: "{{ nginx_dir }}/{{ nginx_acme_conf }}"
+    owner: root
+    group: www-data
+    mode: "0640"
+  register: nginx_acme
+  when: nginx_acme_http
+
+- name: Load the challenge configuration
+  when: nginx_acme is changed or (nginx_acme_http and nginx_pending.stat.exists)
+  block:
+    - name: Test the challenge configuration
+      ansible.builtin.command:
+        argv: [nginx, -t]
+      changed_when: false
+
+    - name: Reload nginx for the challenges
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+
+# --- cloudflare challenge --------------------------------------------------
+- name: Install the Cloudflare token
+  ansible.builtin.copy:
+    content: |
+      # Managed by vladisadmin.infra.nginx
+      dns_cloudflare_api_token = {{ nginx_certbot_cloudflare_token }}
+    dest: "{{ nginx_cloudflare_credentials }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: nginx_certbot_challenge == 'cloudflare'
+
+# --- certificates ----------------------------------------------------------
+# Certbot creates it only on its first run.
+- name: Create the renewal hook directory
+  ansible.builtin.file:
+    path: "{{ nginx_letsencrypt_dir }}/renewal-hooks/deploy"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the reload hook for renewals
+  ansible.builtin.copy:
+    src: reload-nginx.sh
+    dest: "{{ nginx_letsencrypt_dir }}/renewal-hooks/deploy/reload-nginx"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Get each certificate
+  ansible.builtin.include_tasks: certbot_cert.yml
+  loop: "{{ nginx_certbot_certs }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Enable automatic renewal
+  ansible.builtin.systemd_service:
+    name: certbot.timer
+    enabled: true
+    state: started

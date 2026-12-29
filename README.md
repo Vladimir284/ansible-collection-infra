@@ -17,6 +17,9 @@ A collection of Ansible roles for infrastructure provisioning and configuration.
 | [ssh_harden](roles/ssh_harden/README.md) | Strict sshd hardening: key-only login for users allowed by the user role, no root, no passwords, no forwarding. |
 | [systemd_unit](roles/systemd_unit/README.md) | Run scripts on a schedule with systemd services and timers (a list of jobs per host). |
 | [firewall](roles/firewall/README.md) | Host firewall with nftables: inbound rules from variables, built-in SSH access, lockout checks and automatic rollback. |
+| [nginx](roles/nginx/README.md) | nginx with your own configuration files, TLS from files, self-signed or Let's Encrypt (http or Cloudflare DNS), and restore of broken configurations. |
+| [fail2ban](roles/fail2ban/README.md) | Ban addresses with failed SSH logins, optionally also unwanted nginx requests, on all ports with nftables. |
+| [wireguard](roles/wireguard/README.md) | WireGuard VPN server with one file per peer and rules for what they reach, or WireGuard client. |
 
 Each role has its own `README.md` in `roles/<role_name>/` with variables and examples.
 
@@ -25,6 +28,9 @@ Each role has its own `README.md` in `roles/<role_name>/` with variables and exa
 | Playbook | Description |
 |----------|-------------|
 | [bootstrap](playbooks/bootstrap.yml) | First-time setup of the `ansible` user (key-only SSH, passwordless sudo) on machines without cloud-init. |
+| [reset_identity](playbooks/reset_identity.yml) | Give a VM cloned from a template its own SSH host keys and machine-id. |
+
+### bootstrap
 
 Set the public key in your own project, for example in `group_vars/all/main.yml` next to your inventory:
 
@@ -52,6 +58,26 @@ ansible-playbook -i inventory.yml vladisadmin.infra.bootstrap -l newvm -e bootst
 
 The playbook finishes by logging in as the new user and becoming root, so the matching private key must be available (for example in `ssh-agent`).
 
+### reset_identity
+
+Clones of a template share its SSH host keys and machine-id. Give each clone its own, once, after the bootstrap:
+
+```bash
+ansible-playbook -i inventory.yml vladisadmin.infra.reset_identity -l newvm
+```
+
+It replaces the SSH host keys, the machine-id and the systemd random seed, updates `known_hosts` on the controller and reboots the VM.
+
+- **`-l` is required**, so it never runs on the whole inventory by accident.
+- **Once per VM:** a second run changes nothing. A clone of a VM that was already reset is recognised by its new hardware UUID (Proxmox gives every clone one) and is reset again.
+- Other names of the VM in `known_hosts` than its inventory name and `ansible_host` are not updated: `ssh-keygen -R <name>`.
+- **Not changed:** the IP address, the hostname (see the [hostname](roles/hostname/README.md) role), and other secrets in the template such as WireGuard, TLS or user SSH keys. The playbook warns when it finds some.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `reset_identity_reboot` | `true` | Reboot at the end. Services use the new machine-id only after a reboot. |
+| `reset_identity_force` | `false` | Reset again although it was already done. |
+
 ## Installation
 
 Requires `ansible-core >= 2.16`. Roles target **Debian 13 (trixie)**.
@@ -62,7 +88,7 @@ Add the collection to your project's `requirements.yml`:
 collections:
   - name: https://github.com/Vladimir284/ansible-collection-infra.git
     type: git
-    version: v0.5.0   # tag, branch or commit
+    version: v0.6.0   # tag, branch or commit
 ```
 
 Then install it:

@@ -1,0 +1,20 @@
+---
+galaxy_info:
+  role_name: fail2ban
+  namespace: vladisadmin
+  author: Vladimir284
+  description: Ban addresses with failed SSH logins or unwanted nginx requests, with fail2ban and nftables.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - fail2ban
+    - security
+    - ssh
+    - nginx
+    - nftables
+
+dependencies: []

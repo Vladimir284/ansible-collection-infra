@@ -1,0 +1,7 @@
+[Service]
+Environment=PEBBLE_VA_NOSLEEP=1
+ExecStart={{ item.command }}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

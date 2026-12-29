@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Port 80 of the certbot domains: Let's Encrypt challenges, the rest goes to https.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ nginx_certbot_certs | map(attribute='domains') | flatten | unique | join(' ') }};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ nginx_webroot }};
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

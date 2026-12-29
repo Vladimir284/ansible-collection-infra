@@ -1,0 +1,127 @@
+---
+- name: Create the uploaded certificates on the controller
+  hosts: nginx-none
+  gather_facts: false
+  tasks:
+    - name: Create the certificate directory
+      ansible.builtin.file:
+        path: "{{ test_certs }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+
+    - name: Create certificates
+      ansible.builtin.command:
+        argv: [openssl, req, -x509, -newkey, "rsa:2048", -nodes, -days, "100", -subj, "/CN={{ item }}.lan",
+               -keyout, "{{ test_certs }}/{{ item }}.key", -out, "{{ test_certs }}/{{ item }}.crt"]
+        creates: "{{ test_certs }}/{{ item }}.crt"
+      loop: [uploaded, other]
+      delegate_to: localhost
+
+# Pebble: Let's Encrypt's test ACME server, with its test DNS server. The fake
+# Cloudflare API hands the DNS records of certbot to that DNS server.
+- name: Prepare the certbot hosts
+  hosts: nginx-http:nginx-cloudflare
+  become: true
+  vars:
+    pebble_url: https://github.com/letsencrypt/pebble/releases/download/v2.8.0
+    test_services:
+      - name: test-dns
+        command: >-
+          /opt/pebble/pebble-challtestsrv-linux-amd64/linux/amd64/pebble-challtestsrv
+          -defaultIPv6 "" -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+      - name: test-acme
+        command: >-
+          /opt/pebble/pebble-linux-amd64/linux/amd64/pebble
+          -config /opt/pebble/pebble.json -dnsserver 127.0.0.1:8053
+      - name: test-cloudflare
+        command: /usr/bin/python3 /opt/pebble/fake_cloudflare.py 8090 http://127.0.0.1:8055 test-token example.com
+  tasks:
+    - name: Install tools
+      ansible.builtin.apt:
+        name: [openssl, ca-certificates, python3]
+        state: present
+        update_cache: true
+
+    - name: Create the Pebble directory
+      ansible.builtin.file:
+        path: /opt/pebble
+        state: directory
+        mode: "0755"
+
+    - name: Download Pebble
+      ansible.builtin.get_url:
+        url: "{{ pebble_url }}/{{ item.name }}-linux-amd64.tar.gz"
+        dest: "/opt/pebble/{{ item.name }}.tar.gz"
+        checksum: "sha256:{{ item.sha256 }}"
+        mode: "0644"
+      loop:
+        - {name: pebble, sha256: 34595d915bbc2fc827affb3f58593034824df57e95353b031c8d5185724485ce}
+        - {name: pebble-challtestsrv, sha256: a817449d1f05ae58bcb7bf073b4cebe5d31512f859ba4b83951bd825d28d2114}
+
+    # The binaries in the archives are not executable.
+    - name: Unpack Pebble
+      ansible.builtin.unarchive:
+        src: "/opt/pebble/{{ item }}.tar.gz"
+        dest: /opt/pebble
+        remote_src: true
+        mode: "0755"
+      loop: [pebble, pebble-challtestsrv]
+
+    - name: Create the certificate of the ACME server
+      ansible.builtin.command:
+        argv: [openssl, req, -x509, -newkey, "rsa:2048", -nodes, -days, "100", -subj, /CN=localhost,
+               -addext, "subjectAltName=DNS:localhost", -keyout, /opt/pebble/pebble.key,
+               -out, /usr/local/share/ca-certificates/pebble.crt]
+        creates: /usr/local/share/ca-certificates/pebble.crt
+
+    - name: Trust the ACME server
+      ansible.builtin.command:
+        cmd: update-ca-certificates
+      changed_when: true
+
+    - name: Install the test configuration
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/opt/pebble/{{ item }}"
+        mode: "0644"
+      loop: [pebble.json, fake_cloudflare.py]
+
+    - name: Create the Cloudflare client directory
+      ansible.builtin.file:
+        path: /root/.cloudflare
+        state: directory
+        mode: "0700"
+
+    - name: Point the Cloudflare client at the fake API
+      ansible.builtin.copy:
+        content: |
+          [CloudFlare]
+          base_url = http://127.0.0.1:8090/client/v4
+        dest: /root/.cloudflare/cloudflare.cfg
+        mode: "0600"
+
+    - name: Install the test services
+      ansible.builtin.template:
+        src: files/test.service.j2
+        dest: "/etc/systemd/system/{{ item.name }}.service"
+        mode: "0644"
+      loop: "{{ test_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Start the test services
+      ansible.builtin.systemd_service:
+        name: "{{ item.name }}"
+        state: started
+        daemon_reload: true
+      loop: "{{ test_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Wait for the test services
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 30
+      loop: [14000, 8055, 8090]

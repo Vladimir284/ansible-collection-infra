@@ -1,0 +1,249 @@
+---
+# ---------------------------------------------------------------------------
+# Checks: nothing is changed unless all of them pass.
+# ---------------------------------------------------------------------------
+- name: Require valid server settings
+  ansible.builtin.assert:
+    that:
+      - wireguard_listen_port > 0 and wireguard_listen_port <= 65535
+      - wireguard_peers_dir | length == 0 or (wireguard_peers_dir.startswith('/') and wireguard_peers_dir is directory)
+      - wireguard_server_public_key_file | length == 0 or wireguard_server_public_key_file.startswith('/')
+      - wireguard_forward | map(attribute='name') | unique | length == wireguard_forward | length
+    fail_msg: >-
+      Invalid setting: wireguard_listen_port must be a port, wireguard_peers_dir an existing directory on the
+      controller (absolute path, got "{{ wireguard_peers_dir }}"), wireguard_server_public_key_file an absolute path,
+      and names in wireguard_forward must be unique.
+    quiet: true
+
+- name: Validate each forward rule
+  vars:
+    wireguard_ports: "{{ [wireguard_rule.port] if wireguard_rule.port is string or wireguard_rule.port is number else wireguard_rule.port }}"
+  ansible.builtin.assert:
+    that:
+      - wireguard_rule.name is match(wireguard_name_regex)
+      - wireguard_rule.sources | length > 0 and wireguard_rule.destinations | length > 0
+      - wireguard_rule.sources | reject('match', wireguard_ipv4_regex) | list | length == 0
+      - wireguard_rule.destinations | reject('match', wireguard_ipv4_regex) | list | length == 0
+      - wireguard_rule.port is not defined or wireguard_ports | length > 0
+      - wireguard_rule.port is not defined or wireguard_ports | map('string') | reject('match', wireguard_port_regex) | list | length == 0
+      - wireguard_rule.proto is not defined or wireguard_rule.port is defined
+    fail_msg: >-
+      Forward rule '{{ wireguard_rule.name }}' is invalid: the name may contain letters, digits, '-', '_' and '.';
+      sources and destinations list IPv4 addresses or CIDRs; port is a port, a range like "8000-8100" or a list
+      of them; proto needs port.
+    quiet: true
+  loop: "{{ wireguard_forward }}"
+  loop_control:
+    loop_var: wireguard_rule
+    label: "{{ wireguard_rule.name }}"
+
+- name: Find the peers
+  ansible.builtin.find:
+    paths: "{{ wireguard_peers_dir }}"
+    patterns: "*.peer"
+  delegate_to: localhost
+  become: false
+  register: wireguard_peer_files
+  when: wireguard_peers_dir | length > 0
+
+- name: Require valid peer file names
+  ansible.builtin.assert:
+    that: wireguard_peer_paths | map('basename') | reject('match', wireguard_name_regex) | list | length == 0
+    fail_msg: "Peer file names may contain letters, digits, '-', '_' and '.': {{ wireguard_peer_paths | map('basename') | join(', ') }}"
+    quiet: true
+  vars:
+    wireguard_peer_paths: "{{ wireguard_peer_files.files | default([]) | map(attribute='path') | sort }}"
+
+- name: Install WireGuard
+  ansible.builtin.apt:
+    name: "{{ wireguard_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure the server
+  vars:
+    wireguard_peer_paths: "{{ wireguard_peer_files.files | default([]) | map(attribute='path') | sort }}"
+    wireguard_input:
+      mode: server
+      interface: "{{ wireguard_interface }}"
+      address: "{{ wireguard_address }}"
+      port: "{{ wireguard_listen_port }}"
+      peer_names: "{{ wireguard_peer_paths | map('basename') | map('regex_replace', '[.]peer$', '') | list }}"
+      # Read on the controller, so Ansible Vault decrypts them.
+      peer_texts: "{{ query('ansible.builtin.file', *wireguard_peer_paths) }}"
+      path: "{{ wireguard_conf }}"
+      key_path: "{{ wireguard_key }}"
+      nft_path: "{{ wireguard_nft }}"
+      table: "{{ wireguard_table }}"
+      marker: "{{ wireguard_marker }}"
+      ssh_client: "{{ wireguard_ssh_connection.stdout.split() | first | default('') }}"
+      lockout_check: "{{ wireguard_lockout_check }}"
+  block:
+    - name: Check the configuration
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', 'wireguard_config.py') }}"]
+        stdin: "{{ wireguard_input | combine({'action': 'check'}) | to_json }}"
+      register: wireguard_checked
+      changed_when: false
+      no_log: true
+
+    - name: Require a correct configuration
+      ansible.builtin.assert:
+        that: (wireguard_checked.stdout | from_json).errors | length == 0
+        fail_msg: "Nothing was changed. {{ (wireguard_checked.stdout | from_json).errors | join('; ') }}"
+        quiet: true
+
+    # A drop in the firewall role's table cannot be overruled from another table.
+    - name: Read how the firewall role treats forwarded traffic
+      ansible.builtin.command:
+        argv: [nft, list, chain, inet, "{{ wireguard_firewall_table }}", forward]
+      register: wireguard_firewall
+      changed_when: false
+      failed_when: false
+
+    - name: Require a firewall that lets forwarded VPN traffic through
+      ansible.builtin.assert:
+        that: wireguard_firewall.rc != 0 or wireguard_forward | length == 0 or ('"' ~ wireguard_interface ~ '"') in wireguard_firewall.stdout
+        fail_msg: >-
+          The firewall role drops all forwarded traffic, so wireguard_forward would have no effect. Set
+          firewall_forward_interfaces: [{{ wireguard_interface }}] and run the firewall role before this one.
+          Nothing was changed.
+        quiet: true
+
+    # -----------------------------------------------------------------------
+    # The private key is created once and stays on the host.
+    # -----------------------------------------------------------------------
+    - name: Create the configuration directory
+      ansible.builtin.file:
+        path: "{{ wireguard_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create the private key of the server
+      ansible.builtin.shell:
+        cmd: umask 077 && wg genkey > {{ (wireguard_key ~ '.new') | quote }} && mv {{ (wireguard_key ~ '.new') | quote }} {{ wireguard_key | quote }}
+        creates: "{{ wireguard_key }}"
+
+    - name: Read the public key of the server
+      ansible.builtin.shell:
+        cmd: wg pubkey < {{ wireguard_key | quote }}
+      register: wireguard_public_key
+      changed_when: false
+
+    - name: Configure what peers reach
+      ansible.builtin.template:
+        src: wireguard.nft.j2
+        dest: "{{ wireguard_nft }}"
+        owner: root
+        group: root
+        mode: "0600"
+        validate: nft -c -f %s
+      vars:
+        wireguard_networks: "{{ (wireguard_checked.stdout | from_json).networks }}"
+      register: wireguard_rules
+
+    - name: Write the configuration
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', 'wireguard_config.py') }}"]
+        stdin: "{{ wireguard_input | combine({'action': 'write'}) | to_json }}"
+      register: wireguard_written
+      changed_when: (wireguard_written.stdout | from_json).changed
+      no_log: true
+
+- name: Forward traffic between the tunnel and other networks
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-wireguard.conf
+  when: wireguard_forward | length > 0
+
+- name: Stop forwarding from the next boot on
+  ansible.builtin.file:
+    path: /etc/sysctl.d/90-wireguard.conf
+    state: absent
+  when: wireguard_forward | length == 0
+
+# Stopping or restarting nftables flushes all rules, also those of this role.
+# The tunnel then stops or restarts too: it never runs without its rules.
+- name: Create the directory for the service settings
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ wireguard_service }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Tie the tunnel to nftables
+  ansible.builtin.copy:
+    content: |
+      {{ wireguard_marker }}
+      [Unit]
+      After=nftables.service
+      PartOf=nftables.service
+    dest: "/etc/systemd/system/{{ wireguard_service }}.service.d/nftables.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: wireguard_dropin
+
+- name: Enable and start the tunnel
+  ansible.builtin.systemd_service:
+    name: "{{ wireguard_service }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ wireguard_dropin is changed }}"
+  register: wireguard_started
+
+- name: Restart the tunnel for a new address, port or routed network
+  ansible.builtin.systemd_service:
+    name: "{{ wireguard_service }}"
+    state: restarted
+  when:
+    - (wireguard_written.stdout | from_json).restart
+    - wireguard_started is not changed
+  register: wireguard_restarted
+
+- name: Load changed peers without interrupting the others
+  ansible.builtin.systemd_service:
+    name: "{{ wireguard_service }}"
+    state: reloaded
+  when:
+    - wireguard_written is changed
+    - wireguard_started is not changed
+    - wireguard_restarted is not changed
+
+- name: Check the rules are loaded
+  ansible.builtin.command:
+    argv: [nft, list, table, inet, "{{ wireguard_table }}"]
+  register: wireguard_loaded
+  changed_when: false
+  failed_when: false
+
+- name: Load the rules
+  ansible.builtin.command:
+    argv: [nft, -f, "{{ wireguard_nft }}"]
+  changed_when: true
+  when: wireguard_rules is changed or wireguard_loaded.rc != 0
+
+- name: Check exactly the configured peers are active
+  ansible.builtin.command:
+    argv: [wg, show, "{{ wireguard_interface }}", peers]
+  register: wireguard_active
+  changed_when: false
+  failed_when: wireguard_active.rc != 0 or wireguard_active.stdout_lines | sort != (wireguard_written.stdout | from_json).public_keys
+
+- name: Save the public key of the server on the controller
+  ansible.builtin.copy:
+    content: "{{ wireguard_public_key.stdout }}\n"
+    dest: "{{ wireguard_server_public_key_file }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  when: wireguard_server_public_key_file | length > 0
+
+- name: Show the public key of the server
+  ansible.builtin.debug:
+    msg: "Public key of the WireGuard server: {{ wireguard_public_key.stdout }}"

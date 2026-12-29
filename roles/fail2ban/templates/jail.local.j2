@@ -1,0 +1,29 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+[DEFAULT]
+ignoreself = true
+ignoreip = {{ (['127.0.0.1/8', '::1'] + fail2ban_ignoreip) | join(' ') }}
+maxretry = {{ fail2ban_maxretry }}
+findtime = {{ fail2ban_findtime }}
+bantime = {{ fail2ban_bantime }}
+bantime.increment = {{ fail2ban_bantime_increment | bool | lower }}
+bantime.maxtime = {{ fail2ban_bantime_max }}
+usedns = no
+# Every ban covers all TCP and UDP ports, in fail2ban's own nftables table.
+protocol = tcp,udp
+banaction = nftables[type=allports, blocktype=drop]
+banaction_allports = nftables[type=allports, blocktype=drop]
+{% for jail in fail2ban_enabled_jails %}
+
+[{{ jail.key }}]
+enabled = true
+{%   if jail.key in fail2ban_journal_jails %}
+backend = systemd
+{%   else %}
+backend = auto
+logpath = {{ jail.value.logpath | join('\n          ') }}
+{%   endif %}
+{%   for key in ['maxretry', 'findtime', 'bantime'] if key in jail.value %}
+{{ key }} = {{ jail.value[key] }}
+{%   endfor %}
+{% endfor %}

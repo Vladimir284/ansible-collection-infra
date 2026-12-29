@@ -1,0 +1,37 @@
+---
+# Directory on the controller that is copied over /etc/nginx, e.g.
+# "{{ inventory_dir }}/files/nginx/{{ inventory_hostname }}". Required, absolute.
+# nginx_config_dir:
+
+# Where certificates come from:
+#   none     no TLS set up by this role
+#   files    your own certificates, or self-signed ones created on the host
+#   certbot  Let's Encrypt, renewed automatically
+nginx_tls: none
+
+# nginx_tls: files. Installed as /etc/nginx/ssl/<name>.crt and .key.
+# See README.md for the keys of each item.
+nginx_tls_certs: []
+# Lifetime of self-signed certificates in days. Replaced by the first run in
+# the last 30 days.
+nginx_tls_selfsigned_days: 825
+
+# nginx_tls: certbot. Stored in /etc/letsencrypt/live/<name>/.
+nginx_certbot_email: ""
+nginx_certbot_certs: []
+# http: Let's Encrypt connects to port 80 of this host from the internet.
+# cloudflare: proof through a DNS record, also for hosts on a private LAN.
+nginx_certbot_challenge: http
+# Cloudflare API token with Zone:DNS:Edit on the domains' zones (use Ansible Vault).
+nginx_certbot_cloudflare_token: ""
+# Seconds to wait for the DNS record to become visible.
+nginx_certbot_cloudflare_wait: 30
+# true: untrusted test certificates, without the strict rate limits.
+nginx_certbot_staging: false
+# ACME directory URL. Change it only for another ACME CA.
+nginx_certbot_server: >-
+  {{ 'https://acme-staging-v02.api.letsencrypt.org/directory' if nginx_certbot_staging | bool
+     else 'https://acme-v02.api.letsencrypt.org/directory' }}
+
+# Days the logs in /var/log/nginx are kept (rotated daily).
+nginx_log_retention_days: 14

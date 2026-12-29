@@ -1,0 +1,97 @@
+---
+- name: Require valid settings
+  ansible.builtin.assert:
+    that: nginx_check.ok
+    fail_msg: "{{ nginx_check.msg }}"
+    quiet: true
+  loop:
+    - ok: "{{ nginx_config_dir.startswith('/') }}"
+      msg: "nginx_config_dir must be an absolute path, e.g. below inventory_dir. Got: {{ nginx_config_dir }}"
+    - ok: "{{ nginx_log_retention_days | int > 0 }}"
+      msg: nginx_log_retention_days must be at least 1.
+    - ok: "{{ nginx_tls_selfsigned_days | int > 30 }}"
+      msg: nginx_tls_selfsigned_days must be more than 30.
+    - ok: "{{ nginx_tls != 'files' or nginx_tls_certs | length > 0 }}"
+      msg: "nginx_tls 'files' needs at least one certificate in nginx_tls_certs."
+    - ok: "{{ nginx_tls != 'certbot' or (nginx_certbot_certs | length > 0 and nginx_certbot_email | length > 0) }}"
+      msg: "nginx_tls 'certbot' needs nginx_certbot_email and at least one certificate in nginx_certbot_certs."
+    - ok: "{{ nginx_tls != 'certbot' or nginx_certbot_challenge != 'cloudflare' or nginx_certbot_cloudflare_token | length > 0 }}"
+      msg: "nginx_certbot_challenge 'cloudflare' needs nginx_certbot_cloudflare_token."
+  loop_control:
+    loop_var: nginx_check
+    label: "{{ nginx_check.msg }}"
+
+- name: Require unique certificate names
+  ansible.builtin.assert:
+    that: nginx_names | length == nginx_names | unique | length
+    fail_msg: "Certificate names must be unique: {{ nginx_names }}"
+    quiet: true
+  loop:
+    - "{{ nginx_tls_certs | map(attribute='name') | list }}"
+    - "{{ nginx_certbot_certs | map(attribute='name') | list }}"
+  loop_control:
+    loop_var: nginx_names
+
+- name: Validate each certificate
+  vars:
+    nginx_domains: "{{ nginx_cert.domains | default([], true) }}"
+  ansible.builtin.assert:
+    that:
+      - nginx_cert.name is match(nginx_cert_name_regex)
+      - nginx_cert.key is not defined or nginx_cert.cert is defined
+      - nginx_domains | reject('match', nginx_domain_regex) | reject('match', nginx_ip_regex) | list | length == 0
+    fail_msg: >-
+      Certificate '{{ nginx_cert.name }}' is invalid. The name may contain letters, digits, '-', '_' and '.';
+      'key' needs 'cert'; 'domains' must be host names or IP addresses.
+    quiet: true
+  loop: "{{ nginx_tls_certs + nginx_certbot_certs }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Require domains Let's Encrypt can check
+  ansible.builtin.assert:
+    that:
+      - nginx_cert.domains | length > 0
+      - nginx_certbot_challenge == 'cloudflare' or nginx_cert.domains | select('match', '^[*]') | list | length == 0
+    fail_msg: >-
+      Certificate '{{ nginx_cert.name }}': 'domains' must not be empty, and wildcards need nginx_certbot_challenge 'cloudflare'.
+    quiet: true
+  loop: "{{ nginx_certbot_certs if nginx_tls == 'certbot' else [] }}"
+  loop_control:
+    loop_var: nginx_cert
+    label: "{{ nginx_cert.name }}"
+
+- name: Find your configuration files
+  ansible.builtin.find:
+    paths: "{{ nginx_config_dir }}"
+    file_type: any
+    recurse: true
+    follow: true
+    hidden: true
+  delegate_to: localhost
+  become: false
+  register: nginx_source
+
+- name: List your configuration files
+  ansible.builtin.set_fact:
+    nginx_source_files: >-
+      {{ nginx_source.files | rejectattr('isdir') | map(attribute='path')
+         | map('regex_replace', '^' ~ (nginx_config_dir | regex_replace('/+$', '') | regex_escape) ~ '/+', '') | list }}
+
+# An empty directory (a typo in the path) would remove every site of the host.
+- name: Require configuration files
+  ansible.builtin.assert:
+    that: nginx_source_files | length > 0
+    fail_msg: "No files found in nginx_config_dir on the controller: {{ nginx_config_dir }}"
+    quiet: true
+
+- name: Refuse files the role writes itself
+  vars:
+    nginx_reserved: "{{ nginx_source_files | select('match', nginx_reserved_regex) | list }}"
+  ansible.builtin.assert:
+    that: nginx_reserved | length == 0
+    fail_msg: >-
+      Remove these files from nginx_config_dir, the role writes them itself
+      (certificates belong in nginx_tls_certs): {{ nginx_reserved | join(', ') }}
+    quiet: true

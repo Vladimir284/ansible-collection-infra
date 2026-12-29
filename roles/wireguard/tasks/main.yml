@@ -1,0 +1,22 @@
+---
+- name: Require a valid interface name
+  ansible.builtin.assert:
+    that: wireguard_interface is match('^[A-Za-z0-9_-]{1,15}$')
+    fail_msg: "wireguard_interface may have up to 15 letters, digits, '-' and '_': {{ wireguard_interface }}"
+    quiet: true
+
+- name: Read the SSH connection of this play
+  ansible.builtin.command:
+    argv: [printenv, SSH_CONNECTION]
+  become: false
+  register: wireguard_ssh_connection
+  changed_when: false
+  failed_when: false
+
+- name: Set up the server
+  ansible.builtin.include_tasks: server.yml
+  when: wireguard_mode == 'server'
+
+- name: Set up the client
+  ansible.builtin.include_tasks: client.yml
+  when: wireguard_mode == 'client'

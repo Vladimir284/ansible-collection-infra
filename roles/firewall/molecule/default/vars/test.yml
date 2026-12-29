@@ -3,6 +3,8 @@
 # namespace (10.99.0.2, see ../prepare.yml) plays a second machine.
 firewall_ssh_sources: [10.99.0.0/24, "fd99::/64"]
 firewall_rules: "{{ firewall_test_rules }}"
+# No such interface here: the rules must load anyway.
+firewall_forward_interfaces: [wg0]
 firewall_test_rules:
   - name: block-client
     port: 8082
