@@ -1,0 +1,148 @@
+---
+# Gives a VM cloned from a template its own identity: SSH host keys,
+# machine-id and random seed. Then it reboots.
+#
+#   ansible-playbook -i inventory.yml vladisadmin.infra.reset_identity -l newvm
+#
+# Runs once per VM: it remembers the VM's hardware UUID, which Proxmox changes
+# for every clone.
+#
+# Optional variables:
+#   reset_identity_reboot   reboot at the end (default: true)
+#   reset_identity_force    reset again although it was done (default: false)
+
+- name: Reset the identity of a cloned VM
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    reset_identity_marker: /etc/vladisadmin/identity
+    reset_identity_ssh_dir: /etc/ssh
+    # Name of this host in known_hosts: "[name]:port" for other ports than 22.
+    reset_identity_port: "{{ ansible_port | default(22) | int }}"
+    reset_identity_known_names: >-
+      {{ [ansible_host | default(inventory_hostname), inventory_hostname] | unique
+         | map('regex_replace', '^(.*)$', '\1' if reset_identity_port | int == 22 else '[\1]:' ~ reset_identity_port) | list }}
+  tasks:
+    # New host keys on every host of the inventory would be a bad surprise.
+    - name: Require a limit
+      ansible.builtin.assert:
+        that: ansible_limit is defined
+        fail_msg: "Name the cloned VMs with -l, e.g. -l newvm. Nothing was changed."
+        quiet: true
+
+    - name: Read the hardware UUID and the UUID of the last reset
+      ansible.builtin.shell:
+        cmd: |
+          cat /sys/class/dmi/id/product_uuid 2>/dev/null || echo unknown
+          cat {{ reset_identity_marker }} 2>/dev/null || echo never
+      register: reset_identity_uuid
+      changed_when: false
+
+    - name: Reset the identity
+      when: reset_identity_uuid.stdout_lines[0] != reset_identity_uuid.stdout_lines[1] or reset_identity_force | default(false) | bool
+      block:
+        # New keys are complete before they replace the old ones, and sshd uses
+        # them before the next connection. The open connection stays.
+        - name: Replace the SSH host keys
+          ansible.builtin.shell:
+            cmd: |
+              set -e
+              new=$(mktemp -d)
+              trap 'rm -rf "$new"' EXIT
+              mkdir -p "$new/etc/ssh"
+              ssh-keygen -A -f "$new" >/dev/null   # stdout: only the public keys below
+              rm -f {{ reset_identity_ssh_dir }}/ssh_host_*
+              mv "$new"/etc/ssh/ssh_host_* {{ reset_identity_ssh_dir }}/
+              /usr/sbin/sshd -t
+              systemctl try-reload-or-restart ssh
+              cat {{ reset_identity_ssh_dir }}/ssh_host_*_key.pub
+          register: reset_identity_keys
+          changed_when: true
+
+        # The new keys came over the connection that was already trusted, so
+        # nothing has to be accepted blindly.
+        - name: Forget the old host keys on the controller
+          ansible.builtin.known_hosts:
+            name: "{{ item }}"
+            state: absent
+          delegate_to: localhost
+          become: false
+          throttle: 1
+          loop: "{{ reset_identity_known_names }}"
+
+        - name: Trust the new host keys on the controller
+          ansible.builtin.known_hosts:
+            name: "{{ item.0 }}"
+            key: "{{ item.0 }} {{ item.1.split()[:2] | join(' ') }}"
+          delegate_to: localhost
+          become: false
+          throttle: 1
+          loop: "{{ reset_identity_known_names | product(reset_identity_keys.stdout_lines) | list }}"
+          loop_control:
+            label: "{{ item.0 }} {{ item.1.split() | first }}"
+
+        # In a VM systemd derives the new ID from the hardware UUID.
+        - name: Replace the machine-id
+          ansible.builtin.shell:
+            cmd: |
+              set -e
+              rm -f /etc/machine-id /var/lib/dbus/machine-id
+              systemd-machine-id-setup
+              if [ -d /var/lib/dbus ]; then ln -s /etc/machine-id /var/lib/dbus/machine-id; fi
+          changed_when: true
+
+        # systemd writes a new one at shutdown.
+        - name: Remove the random seed
+          ansible.builtin.file:
+            path: /var/lib/systemd/random-seed
+            state: absent
+
+        - name: Create the marker directory
+          ansible.builtin.file:
+            path: "{{ reset_identity_marker | dirname }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Remember that this VM is done
+          ansible.builtin.copy:
+            content: "{{ reset_identity_uuid.stdout_lines[0] }}\n"
+            dest: "{{ reset_identity_marker }}"
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Reboot
+          ansible.builtin.reboot:
+            reboot_timeout: 300
+          when: reset_identity_reboot | default(true) | bool
+
+    # Only a warning: whether these came from the template is the admin's call.
+    - name: Look for other secrets a template may contain
+      ansible.builtin.shell:
+        cmd: >-
+          ls -d /etc/wireguard/*.key /etc/wireguard/*.conf /etc/nginx/ssl/*.key /etc/letsencrypt/live/*/
+          /root/.ssh/id_* /home/*/.ssh/id_* 2>/dev/null || true
+      register: reset_identity_secrets
+      changed_when: false
+
+    - name: Warn about other secrets
+      ansible.builtin.debug:
+        msg: >-
+          Not reset: {{ reset_identity_secrets.stdout_lines | join(', ') }}. If these came with the template,
+          other clones have the same ones: remove them there and here.
+      when: reset_identity_secrets.stdout_lines | length > 0
+
+    - name: Read the identity
+      ansible.builtin.shell:
+        cmd: |
+          cat /etc/machine-id
+          ssh-keygen -lf {{ reset_identity_ssh_dir }}/ssh_host_ed25519_key.pub
+      register: reset_identity_result
+      changed_when: false
+
+    - name: Show the identity
+      ansible.builtin.debug:
+        msg: "machine-id {{ reset_identity_result.stdout_lines[0] }}, SSH host key {{ reset_identity_result.stdout_lines[1] }}"

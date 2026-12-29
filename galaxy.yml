@@ -1,11 +1,13 @@
 ---
 namespace: vladisadmin
 name: infra
-version: 0.5.0
+version: 0.6.0
 readme: README.md
 authors:
   - Vladimir284 (https://github.com/Vladimir284)
-description: Collection of Ansible roles for infrastructure provisioning and configuration.
+description: >-
+  Ansible roles and playbooks for Debian servers: users, SSH hardening, hostname, DNS, NTP, systemd jobs,
+  nftables firewall, nginx with TLS, fail2ban, WireGuard and first-time setup of new or cloned VMs.
 license:
   - MIT
 tags:
@@ -14,6 +16,16 @@ tags:
   - tools
   - debian
   - trixie
+  - security
+  - ssh
+  - firewall
+  - nftables
+  - nginx
+  - certbot
+  - fail2ban
+  - wireguard
+  - vpn
+  - systemd
 dependencies:
   ansible.posix: ">=1.5.0"
   community.general: ">=8.0.0"
@@ -33,4 +45,7 @@ build_ignore:
   - "*.tar.gz"
   - roles/*/molecule
   - test
+  - TBA
+  - TODO
+  - .claude
   - .venv
